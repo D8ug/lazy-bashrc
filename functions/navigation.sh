@@ -28,3 +28,36 @@ unset _lazy_c_name _lazy_c_path _lazy_i
 
 # Switch back to the previous working directory.
 lazy_alias b cd -
+
+# Create a directory and change into it.
+mcdir() {
+    if [[ $# -lt 1 ]]; then
+        printf 'Usage: mcdir <dir>\n' >&2
+        return 2
+    fi
+    lazy_run mkdir -p "$1" && lazy_run cd "$1"
+}
+lazy_register mcdir
+
+# Change into a directory and list its contents.
+cd_and_ls() {
+    if [[ $# -eq 0 ]]; then
+        lazy_run cd && lazy_run ls
+    else
+        lazy_run cd "$1" && lazy_run ls
+    fi
+}
+lazy_register cd_and_ls
+lazy_alias cnl cd_and_ls
+
+# Fuzzy cd into a subdirectory under the current working directory using fzf.
+fuzzy_cd() {
+    command -v fzf >/dev/null 2>&1 || { printf 'fuzzy_cd: fzf is required (install with: sai fzf)\n' >&2; return 1; }
+    local -a fzf_opts=(--height 40% --reverse --prompt="dir> ")
+    (( $# )) && fzf_opts+=(--query "$*" --select-1 --exit-0)
+    local target
+    target="$(find . -mindepth 1 \( -name .git -prune \) -o -type d -print | sed 's|^\./||' | sort | fzf "${fzf_opts[@]}")" || return 1
+    [[ -n "$target" ]] && lazy_run cd "$target"
+}
+lazy_register fuzzy_cd
+lazy_alias fcd fuzzy_cd
