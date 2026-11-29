@@ -80,6 +80,7 @@ refresh
 | `sus [args...]` | `sudo su [args...]` |
 | `log_color <color> <msg>` | Prints `<msg>` to `stderr` using a named color (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`) or ANSI code |
 | `log_red` / `log_blue` / ... | Shorthand wrappers (`log_red`, `log_green`, `log_yellow`, `log_blue`, `log_magenta`, `log_cyan`, `log_gray`) |
+| `validate [question]` | Prompts `are you sure? <question>? [y/n]` on `stderr`; returns 0 on `y`/`yes` |
 | `dr <cmd> [args...]` | Dry-run: prints what `<cmd>` will run without executing |
 
 ## Adding Aliases and Composite Functions

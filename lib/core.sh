@@ -200,3 +200,26 @@ dr() {
     LAZY_DRY_RUN="$_prev_dry"
     return "$rc"
 }
+
+# Prompt for [y/n] confirmation on stderr before continuing.
+# Usage: validate <question>
+validate() {
+    local question="$*"
+    question="${question%\?}"
+    local prompt="are you sure?"
+    [[ -n "$question" ]] && prompt+=" ${question}?"
+    prompt+=" [y/n] "
+
+    if _lazy_use_color; then
+        printf '%s%s%s' "${LAZY_COLOR_YELLOW:-$'\033[1;33m'}" "$prompt" "${LAZY_COLOR_RESET:-$'\033[0m'}" >&2
+    else
+        printf '%s' "$prompt" >&2
+    fi
+
+    local reply=""
+    read -r reply || return 1
+    case "$reply" in
+        [yY]|[yY][eE][sS]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
