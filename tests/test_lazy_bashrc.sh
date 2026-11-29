@@ -571,5 +571,30 @@ PATH="${TMP_DIR}/bin:${PATH}" bash -c "
 assert_eq $'sudo su\nsudo su -' "$(cat "$sus_err")" "sus prints sudo su traces"
 assert_eq "sudo su -" "$(cat "$MOCK_LOG")" "dr sus skips sudo while live sus executes it"
 
+# 14. Test log_color, LAZY_COLOR_* constants, and log_<color> helpers
+log_err="${TMP_DIR}/log_err.txt"
+bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=always
+    log_red 'error msg'
+    log_green 'ok msg'
+    log_color blue 'hello blue'
+    log_color \"\$LAZY_COLOR_CYAN\" 'raw cyan'
+    LAZY_COLOR_CODE='yellow'
+    dr echo trace-yellow
+" >/dev/null 2>"$log_err"
+
+expected_log_err=$'\033[1;31merror msg\033[0m\n\033[1;32mok msg\033[0m\n\033[1;34mhello blue\033[0m\n\033[1;36mraw cyan\033[0m\n\033[1;33mecho trace-yellow\033[0m'
+assert_eq "$expected_log_err" "$(cat "$log_err")" "log_color and log_<color> emit expected ANSI sequences"
+
+log_plain_err="${TMP_DIR}/log_plain_err.txt"
+bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    log_red 'plain error'
+    log_blue 'plain blue'
+" >/dev/null 2>"$log_plain_err"
+assert_eq $'plain error\nplain blue' "$(cat "$log_plain_err")" "log_<color> strips ANSI when LAZY_COLOR=never"
+
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

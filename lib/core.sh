@@ -15,6 +15,26 @@ _lazy_valid_name() {
     [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
 }
 
+# ANSI color constants and lookup table for log_color / log_<color> helpers.
+LAZY_COLOR_RESET=$'\033[0m'
+LAZY_COLOR_RED=$'\033[1;31m'
+LAZY_COLOR_GREEN=$'\033[1;32m'
+LAZY_COLOR_YELLOW=$'\033[1;33m'
+LAZY_COLOR_BLUE=$'\033[1;34m'
+LAZY_COLOR_MAGENTA=$'\033[1;35m'
+LAZY_COLOR_CYAN=$'\033[1;36m'
+LAZY_COLOR_GRAY=$'\033[0;90m'
+
+declare -gA _LAZY_COLORS=(
+    [red]="$LAZY_COLOR_RED"
+    [green]="$LAZY_COLOR_GREEN"
+    [yellow]="$LAZY_COLOR_YELLOW"
+    [blue]="$LAZY_COLOR_BLUE"
+    [magenta]="$LAZY_COLOR_MAGENTA"
+    [cyan]="$LAZY_COLOR_CYAN"
+    [gray]="$LAZY_COLOR_GRAY"
+)
+
 # Return 0 if ANSI color should be emitted on stderr, 1 otherwise.
 _lazy_use_color() {
     [[ -n "${NO_COLOR:-}" ]] && return 1
@@ -24,6 +44,33 @@ _lazy_use_color() {
         *)      [[ -t 2 ]] ;;
     esac
 }
+
+# Print a message to stderr in the given color name (e.g. blue, red) or ANSI sequence.
+# Usage: log_color <color> <message...>
+log_color() {
+    if [[ $# -lt 2 ]]; then
+        printf 'Usage: log_color <color> <message...>\n' >&2
+        return 2
+    fi
+
+    local color_spec="$1"
+    shift
+    local msg="$*"
+    local color="${_LAZY_COLORS[$color_spec]:-$color_spec}"
+
+    if [[ -n "$color" ]] && _lazy_use_color; then
+        printf '%s%s%s\n' "$color" "$msg" "$LAZY_COLOR_RESET" >&2
+    else
+        printf '%s\n' "$msg" >&2
+    fi
+}
+
+# Convenience helpers: log_red, log_green, log_yellow, log_blue, log_magenta, log_cyan, log_gray
+for _lazy_color_name in "${!_LAZY_COLORS[@]}"; do
+    unalias "log_${_lazy_color_name}" 2>/dev/null || true
+    eval "log_${_lazy_color_name}() { log_color ${_lazy_color_name} \"\$*\"; }"
+done
+unset _lazy_color_name
 
 # Format command + arguments into a single readable, shell-safe line.
 _lazy_format_cmd() {
@@ -57,14 +104,7 @@ _lazy_print_cmd() {
     local formatted
     formatted="$(_lazy_format_cmd "$@")"
     local line="${indent}${prefix}${formatted}"
-
-    if _lazy_use_color; then
-        local color="${LAZY_COLOR_CODE:-$'\033[1;34m'}"
-        local reset=$'\033[0m'
-        printf '%s%s%s\n' "$color" "$line" "$reset" >&2
-    else
-        printf '%s\n' "$line" >&2
-    fi
+    log_color "${LAZY_COLOR_CODE:-blue}" "$line"
 }
 
 # Register one or more custom functions so `lazy_run` and `dr` trace into them.
