@@ -214,7 +214,7 @@ assert_contains "$(cat "$user_rc")" "# existing user line" "install preserves ex
 assert_contains "$(cat "$root_rc")" "# existing root line" "install preserves existing root bashrc content"
 assert_eq "yes" "$([[ -f "${inst_repo}/config.env" ]] && echo yes || echo no)" "install creates config.env"
 
-"${inst_repo}/install.sh" --uninstall --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+"${inst_repo}/install.sh" --uninstall --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 assert_not_contains "$(cat "$user_rc")" "lazy-bashrc" "uninstall removes block from user bashrc"
 assert_not_contains "$(cat "$root_rc")" "lazy-bashrc" "uninstall removes block from root bashrc"
 assert_contains "$(cat "$user_rc")" "# existing user line" "uninstall preserves existing user bashrc content"
@@ -230,7 +230,7 @@ sourced_out="$(
 )"
 assert_contains "$sourced_out" "SETE_OK" "sourcing install.sh does not leak set -e"
 assert_contains "$sourced_out" "SOURCED_SAI_OK" "sourcing install.sh auto-sources user bashrc into current shell"
-"${inst_repo}/install.sh" --uninstall --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+"${inst_repo}/install.sh" --uninstall --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 
 # 7c. Test install.sh installs fzf via sudo (or su fallback) when fzf is missing
 mkdir -p "${TMP_DIR}/no_fzf_bin" "${TMP_DIR}/apt_bin"
@@ -252,16 +252,21 @@ chmod +x "${TMP_DIR}/apt_bin/sudo" "${TMP_DIR}/apt_bin/apt-get"
 PATH="${TMP_DIR}/apt_bin:${TMP_DIR}/no_fzf_bin" "${inst_repo}/install.sh" --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 assert_contains "$(cat "$apt_log")" "apt-get update && apt-get install -y fzf" "install.sh installs fzf via sudo when missing"
 
-# 7d. Test validate prompt for installing to root (n skips root, y includes root)
-"${inst_repo}/install.sh" --uninstall --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
-val_inst_err="${TMP_DIR}/val_inst_err.txt"
-PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" <<< 'n' >/dev/null 2>"$val_inst_err"
-assert_contains "$(cat "$val_inst_err")" "are you sure? install to root (${root_rc}) too? [y/n]" "install.sh prompts with validate for root"
-assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$user_rc" || true)" "answering n still installs user bashrc"
-assert_eq "0" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc" || true)" "answering n skips root bashrc"
+# 7d. Test red warning when root bashrc is missing hook, and silence once installed for root
+"${inst_repo}/install.sh" --uninstall --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+warn_root_err="${TMP_DIR}/warn_root_err.txt"
+LAZY_COLOR=always PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null 2>"$warn_root_err"
+assert_contains "$(cat "$warn_root_err")" $'\033[1;31mlazy-bashrc is not installed for root' "install.sh prints red notice when root bashrc is missing"
+assert_contains "$(cat "$warn_root_err")" "sudo ${inst_repo}/install.sh --root-only" "install.sh prints exact root install command"
+assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$user_rc" || true)" "default install adds hook to user bashrc"
+assert_eq "0" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc" || true)" "default install leaves root bashrc untouched"
 
-PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" <<< 'y' >/dev/null 2>/dev/null
-assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc" || true)" "answering y installs root bashrc too"
+# Install root bashrc, then verify default install stays quiet about root
+PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --root-only --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+quiet_root_err="${TMP_DIR}/quiet_root_err.txt"
+PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null 2>"$quiet_root_err"
+assert_eq "" "$(cat "$quiet_root_err")" "install.sh stays quiet when root bashrc already has hook"
+assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc" || true)" "--root-only installs root bashrc"
 
 # 7e. Test su fallback when sudo fails/unavailable (root password path for deps + root bashrc)
 su_log="${TMP_DIR}/su_fallback.log"

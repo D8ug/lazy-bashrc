@@ -16,24 +16,24 @@ _lazy_install_main() {
     local user_bashrc=""
     local root_bashrc="/root/.bashrc"
     local do_user=1
-    local do_root=1
-    local ask_root=1
+    local do_root=0
     local do_deps=1
     local uninstall=0
+    [[ $EUID -eq 0 ]] && do_root=1
 
     _lazy_install_usage() {
         cat <<'EOF'
 Usage: source ./install.sh [OPTIONS]   (installs and reloads ~/.bashrc in current shell)
    or: ./install.sh [OPTIONS]
 
-Install or uninstall lazy-bashrc in user and (optionally) root bashrc files
-(so interactive shells and `sudo su` / `su` sessions both load lazy-bashrc).
-Also ensures required dependencies (such as fzf) are installed.
+Install or uninstall lazy-bashrc in ~/.bashrc (and optionally /root/.bashrc).
+When /root/.bashrc is not targeted, warns in red if root does not have lazy-bashrc
+installed and prints the command to install it.
 
 Options:
-  --user-only             Only modify the user's bashrc (skip root bashrc)
-  --root-only             Only modify root bashrc without prompting
-  --with-root, -y, --yes  Install to root bashrc too without prompting
+  --user-only             Only target the user's bashrc (skip root bashrc)
+  --root-only             Only target root bashrc (/root/.bashrc)
+  --with-root, -y, --yes  Install/uninstall for root bashrc too
   --user-bashrc <path>    Custom path for user bashrc (default: ~/.bashrc)
   --root-bashrc <path>    Custom path for root bashrc (default: /root/.bashrc)
   --skip-deps             Skip installing missing dependencies (e.g. fzf)
@@ -46,17 +46,15 @@ EOF
         case "$1" in
             --user-only)
                 do_root=0
-                ask_root=0
                 shift
                 ;;
             --root-only)
                 do_user=0
-                ask_root=0
+                do_root=1
                 shift
                 ;;
             --with-root|-y|--yes)
                 do_root=1
-                ask_root=0
                 shift
                 ;;
             --user-bashrc)
@@ -75,7 +73,6 @@ EOF
                 ;;
             --uninstall)
                 uninstall=1
-                ask_root=0
                 shift
                 ;;
             -h|--help)
@@ -100,8 +97,8 @@ EOF
         fi
     fi
 
-    # Load core helpers so `validate` is available even on a fresh install.
-    if ! declare -F validate >/dev/null 2>&1 && [[ -f "${script_dir}/lib/core.sh" ]]; then
+    # Load core helpers so `log_red` is available even on a fresh install.
+    if ! declare -F log_red >/dev/null 2>&1 && [[ -f "${script_dir}/lib/core.sh" ]]; then
         # shellcheck source=lib/core.sh
         source "${script_dir}/lib/core.sh"
     fi
@@ -263,13 +260,38 @@ fi"
         fi
     }
 
-    if (( ! uninstall && do_root && ask_root )) && [[ "$root_bashrc" != "$user_bashrc" ]]; then
-        if declare -F validate >/dev/null 2>&1; then
-            if ! validate "install to root (${root_bashrc}) too"; then
-                do_root=0
+    _lazy_check_root_status() {
+        local target="$1"
+        local status="unknown"
+
+        if [[ -r "$target" ]]; then
+            grep -qF "$marker_start" "$target" && status="installed" || status="missing"
+        elif [[ ! -e "$target" && -r "$(dirname "$target")" ]]; then
+            status="missing"
+        elif command -v sudo >/dev/null 2>&1 && sudo -n test -e "$target" 2>/dev/null; then
+            if sudo -n grep -qF "$marker_start" "$target" 2>/dev/null; then
+                status="installed"
+            else
+                status="missing"
             fi
+        elif command -v sudo >/dev/null 2>&1 && sudo -n test -d "$(dirname "$target")" 2>/dev/null; then
+            status="missing"
         fi
-    fi
+
+        case "$status" in
+            installed)
+                return 0
+                ;;
+            missing)
+                log_red "lazy-bashrc is not installed for root (${target})."
+                log_red "To install for root, run: sudo ${script_dir}/install.sh --root-only"
+                ;;
+            unknown)
+                log_red "Could not check ${target} without root permissions."
+                log_red "If root does not have lazy-bashrc loaded, run: sudo ${script_dir}/install.sh --root-only"
+                ;;
+        esac
+    }
 
     local -a targets=()
     if (( do_user )); then
@@ -302,6 +324,10 @@ fi"
                 echo "Run 'source ${user_bashrc}' (or 'source ./install.sh' next time) to load lazy-bashrc in your current shell."
             fi
         fi
+
+        if (( ! do_root )) && [[ "$root_bashrc" != "$user_bashrc" ]]; then
+            _lazy_check_root_status "$root_bashrc"
+        fi
     fi
 }
 
@@ -317,7 +343,7 @@ _lazy_install_main "$_lazy_install_is_sourced" "$@" || _lazy_install_rc=$?
 
 unset -f _lazy_install_main _lazy_install_usage _lazy_exec_as_root \
     _lazy_is_writable_target _lazy_install_to_file _lazy_uninstall_from_file \
-    _lazy_ensure_config_env _lazy_ensure_fzf 2>/dev/null || true
+    _lazy_ensure_config_env _lazy_ensure_fzf _lazy_check_root_status 2>/dev/null || true
 
 if (( _lazy_install_is_sourced )); then
     eval "unset _lazy_install_is_sourced _lazy_install_rc; return ${_lazy_install_rc}"

@@ -45,9 +45,9 @@ cd /opt/git/lazy-bashrc
 source ./install.sh
 ```
 
-Sourcing `install.sh` ensures `fzf` is installed, adds a hook to `~/.bashrc`, prompts via `validate` whether to also install to `/root/.bashrc` (supporting `sudo` password prompt or `su` fallback), creates `config.env`, and immediately runs `source ~/.bashrc` in your current shell.
+Sourcing `install.sh` ensures `fzf` is installed, adds a hook to `~/.bashrc`, creates `config.env`, and immediately runs `source ~/.bashrc` in your current shell. If `/root/.bashrc` does not have `lazy-bashrc` installed, it prints a red notice with the command to install it for root.
 
-To skip the prompt, pass `--with-root` (or `-y`) to include `/root/.bashrc`, or `--user-only` to skip it. To uninstall, run `./install.sh --uninstall`.
+To also install (or uninstall) for root, run `sudo ./install.sh --root-only` (or `source ./install.sh --with-root`). To uninstall your user hook, run `./install.sh --uninstall`.
 
 To pull the latest `main` (`cb` → `gcom` → `gpl`) and reload commands in your current shell:
 
