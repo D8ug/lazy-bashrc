@@ -17,6 +17,7 @@ _lazy_install_main() {
     local root_bashrc="/root/.bashrc"
     local do_user=1
     local do_root=1
+    local ask_root=1
     local do_deps=1
     local uninstall=0
 
@@ -25,13 +26,14 @@ _lazy_install_main() {
 Usage: source ./install.sh [OPTIONS]   (installs and reloads ~/.bashrc in current shell)
    or: ./install.sh [OPTIONS]
 
-Install or uninstall lazy-bashrc in both user and root bashrc files
-(so interactive shells and `sudo su` sessions both load lazy-bashrc).
+Install or uninstall lazy-bashrc in user and (optionally) root bashrc files
+(so interactive shells and `sudo su` / `su` sessions both load lazy-bashrc).
 Also ensures required dependencies (such as fzf) are installed.
 
 Options:
-  --user-only             Only modify the user's bashrc (skip /root/.bashrc)
-  --root-only             Only modify /root/.bashrc
+  --user-only             Only modify the user's bashrc (skip root bashrc)
+  --root-only             Only modify root bashrc without prompting
+  --with-root, -y, --yes  Install to root bashrc too without prompting
   --user-bashrc <path>    Custom path for user bashrc (default: ~/.bashrc)
   --root-bashrc <path>    Custom path for root bashrc (default: /root/.bashrc)
   --skip-deps             Skip installing missing dependencies (e.g. fzf)
@@ -44,10 +46,17 @@ EOF
         case "$1" in
             --user-only)
                 do_root=0
+                ask_root=0
                 shift
                 ;;
             --root-only)
                 do_user=0
+                ask_root=0
+                shift
+                ;;
+            --with-root|-y|--yes)
+                do_root=1
+                ask_root=0
                 shift
                 ;;
             --user-bashrc)
@@ -66,6 +75,7 @@ EOF
                 ;;
             --uninstall)
                 uninstall=1
+                ask_root=0
                 shift
                 ;;
             -h|--help)
@@ -90,21 +100,46 @@ EOF
         fi
     fi
 
-    # Run a command directly if target is writable by current user, else via sudo.
-    _lazy_run_as_needed() {
-        local target="$1"
-        shift
-        local check_path="$target"
-        [[ -e "$check_path" ]] || check_path="$(dirname "$target")"
+    # Load core helpers so `validate` is available even on a fresh install.
+    if ! declare -F validate >/dev/null 2>&1 && [[ -f "${script_dir}/lib/core.sh" ]]; then
+        # shellcheck source=lib/core.sh
+        source "${script_dir}/lib/core.sh"
+    fi
 
-        if [[ -w "$check_path" ]]; then
-            "$@"
-        else
-            if ! command -v sudo >/dev/null 2>&1; then
-                echo "Cannot write to $target and sudo is unavailable." >&2
-                return 1
+    # Run a bash script as root: directly if EUID==0, else via sudo (with password
+    # prompt via `sudo -v` if needed), else falling back to `su -c` (root password).
+    _lazy_exec_as_root() {
+        local cmd="$1"
+        if [[ $EUID -eq 0 ]]; then
+            bash -c "$cmd"
+            return $?
+        fi
+
+        if command -v sudo >/dev/null 2>&1; then
+            if sudo -n true 2>/dev/null || sudo -v; then
+                sudo bash -c "$cmd"
+                return $?
             fi
-            sudo "$@"
+        fi
+
+        if command -v su >/dev/null 2>&1; then
+            echo "Authenticating with su (root password)..." >&2
+            su -c "$cmd"
+            return $?
+        fi
+
+        echo "Cannot run as root: neither sudo nor su succeeded." >&2
+        return 1
+    }
+
+    _lazy_is_writable_target() {
+        local target="$1"
+        local target_dir
+        target_dir="$(dirname "$target")"
+        if [[ -e "$target" ]]; then
+            [[ -w "$target" ]]
+        else
+            [[ -w "$target_dir" ]]
         fi
     }
 
@@ -112,12 +147,6 @@ EOF
         local target="$1"
         local target_dir
         target_dir="$(dirname "$target")"
-        _lazy_run_as_needed "$target" mkdir -p "$target_dir" || return 1
-
-        if _lazy_run_as_needed "$target" test -f "$target" && _lazy_run_as_needed "$target" grep -qF "$marker_start" "$target"; then
-            echo "Already installed in $target"
-            return 0
-        fi
 
         local block
         block="$(cat <<EOF
@@ -130,44 +159,78 @@ ${marker_end}
 EOF
 )"
 
-        if [[ -w "$target" || ( ! -e "$target" && -w "$target_dir" ) ]]; then
+        if _lazy_is_writable_target "$target"; then
+            mkdir -p "$target_dir" || return 1
+            if [[ -f "$target" ]] && grep -qF "$marker_start" "$target"; then
+                echo "Already installed in $target"
+                return 0
+            fi
             printf '%s\n' "$block" >> "$target"
-        else
-            printf '%s\n' "$block" | sudo tee -a "$target" >/dev/null
+            echo "Installed lazy-bashrc hook into $target"
+            return 0
         fi
-        echo "Installed lazy-bashrc hook into $target"
+
+        local q_target q_dir q_start q_block
+        printf -v q_target '%q' "$target"
+        printf -v q_dir '%q' "$target_dir"
+        printf -v q_start '%q' "$marker_start"
+        printf -v q_block '%q' "$block"
+
+        local root_script
+        root_script="mkdir -p ${q_dir} || exit 1
+if [ -f ${q_target} ] && grep -qF ${q_start} ${q_target}; then
+    printf 'Already installed in %s\n' ${q_target}
+else
+    printf '%s\n' ${q_block} >> ${q_target}
+    printf 'Installed lazy-bashrc hook into %s\n' ${q_target}
+fi"
+        _lazy_exec_as_root "$root_script"
     }
 
     _lazy_uninstall_from_file() {
         local target="$1"
-        if ! _lazy_run_as_needed "$target" test -f "$target"; then
-            echo "Skipped $target (does not exist)"
-            return 0
-        fi
-        if ! _lazy_run_as_needed "$target" grep -qF "$marker_start" "$target"; then
-            echo "Not installed in $target"
-            return 0
-        fi
 
-        local tmp
-        tmp="$(mktemp)"
-        if [[ -r "$target" ]]; then
+        if _lazy_is_writable_target "$target" && [[ ! -e "$target" || -r "$target" ]]; then
+            if [[ ! -f "$target" ]]; then
+                echo "Skipped $target (does not exist)"
+                return 0
+            fi
+            if ! grep -qF "$marker_start" "$target"; then
+                echo "Not installed in $target"
+                return 0
+            fi
+            local tmp
+            tmp="$(mktemp)"
             awk -v start="$marker_start" -v end="$marker_end" '
                 $0 == start { skip = 1; next }
                 $0 == end   { skip = 0; next }
                 !skip       { print }
             ' "$target" > "$tmp"
-        else
-            sudo awk -v start="$marker_start" -v end="$marker_end" '
-                $0 == start { skip = 1; next }
-                $0 == end   { skip = 0; next }
-                !skip       { print }
-            ' "$target" > "$tmp"
+            cp "$tmp" "$target"
+            rm -f "$tmp"
+            echo "Removed lazy-bashrc hook from $target"
+            return 0
         fi
 
-        _lazy_run_as_needed "$target" cp "$tmp" "$target"
-        rm -f "$tmp"
-        echo "Removed lazy-bashrc hook from $target"
+        local q_target q_start q_end
+        printf -v q_target '%q' "$target"
+        printf -v q_start '%q' "$marker_start"
+        printf -v q_end '%q' "$marker_end"
+
+        local root_script
+        root_script="if [ ! -f ${q_target} ]; then
+    printf 'Skipped %s (does not exist)\n' ${q_target}
+elif ! grep -qF ${q_start} ${q_target}; then
+    printf 'Not installed in %s\n' ${q_target}
+else
+    tmp=\$(mktemp) && awk -v start=${q_start} -v end=${q_end} '
+        \$0 == start { skip = 1; next }
+        \$0 == end   { skip = 0; next }
+        !skip       { print }
+    ' ${q_target} > \"\$tmp\" && cp \"\$tmp\" ${q_target} && rm -f \"\$tmp\"
+    printf 'Removed lazy-bashrc hook from %s\n' ${q_target}
+fi"
+        _lazy_exec_as_root "$root_script"
     }
 
     _lazy_ensure_config_env() {
@@ -180,17 +243,6 @@ EOF
         fi
     }
 
-    _lazy_run_as_root() {
-        if [[ $EUID -eq 0 ]]; then
-            "$@"
-        elif command -v sudo >/dev/null 2>&1; then
-            sudo "$@"
-        else
-            echo "Cannot run '$*' as root: sudo is unavailable." >&2
-            return 1
-        fi
-    }
-
     _lazy_ensure_fzf() {
         if command -v fzf >/dev/null 2>&1; then
             return 0
@@ -198,11 +250,11 @@ EOF
 
         echo "fzf not found; installing fzf..."
         if command -v apt-get >/dev/null 2>&1; then
-            _lazy_run_as_root apt-get update && _lazy_run_as_root apt-get install -y fzf
+            _lazy_exec_as_root "apt-get update && apt-get install -y fzf"
         elif command -v dnf >/dev/null 2>&1; then
-            _lazy_run_as_root dnf install -y fzf
+            _lazy_exec_as_root "dnf install -y fzf"
         elif command -v pacman >/dev/null 2>&1; then
-            _lazy_run_as_root pacman -S --noconfirm fzf
+            _lazy_exec_as_root "pacman -S --noconfirm fzf"
         elif command -v brew >/dev/null 2>&1; then
             brew install fzf
         else
@@ -210,6 +262,14 @@ EOF
             return 1
         fi
     }
+
+    if (( ! uninstall && do_root && ask_root )) && [[ "$root_bashrc" != "$user_bashrc" ]]; then
+        if declare -F validate >/dev/null 2>&1; then
+            if ! validate "install to root (${root_bashrc}) too"; then
+                do_root=0
+            fi
+        fi
+    fi
 
     local -a targets=()
     if (( do_user )); then
@@ -255,9 +315,9 @@ fi
 _lazy_install_rc=0
 _lazy_install_main "$_lazy_install_is_sourced" "$@" || _lazy_install_rc=$?
 
-unset -f _lazy_install_main _lazy_install_usage _lazy_run_as_needed \
-    _lazy_install_to_file _lazy_uninstall_from_file _lazy_ensure_config_env \
-    _lazy_run_as_root _lazy_ensure_fzf 2>/dev/null || true
+unset -f _lazy_install_main _lazy_install_usage _lazy_exec_as_root \
+    _lazy_is_writable_target _lazy_install_to_file _lazy_uninstall_from_file \
+    _lazy_ensure_config_env _lazy_ensure_fzf 2>/dev/null || true
 
 if (( _lazy_install_is_sourced )); then
     eval "unset _lazy_install_is_sourced _lazy_install_rc; return ${_lazy_install_rc}"

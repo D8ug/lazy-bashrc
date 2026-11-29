@@ -204,9 +204,9 @@ mkdir -p "${TMP_DIR}/fzf_bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${TMP_DIR}/fzf_bin/fzf"
 chmod +x "${TMP_DIR}/fzf_bin/fzf"
 
-PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 # Run a second time to verify idempotency
-PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 
 assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$user_rc")" "install adds single block to user bashrc"
 assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc")" "install adds single block to root bashrc"
@@ -223,15 +223,16 @@ assert_contains "$(cat "$root_rc")" "# existing root line" "uninstall preserves 
 # 7b. Test sourcing install.sh in an interactive shell auto-sources user bashrc without leaking set -e
 sourced_out="$(
     PATH="${TMP_DIR}/fzf_bin:${PATH}" bash --norc -i -c "
-        source '${inst_repo}/install.sh' --user-bashrc '${user_rc}' --root-bashrc '${root_rc}' >/dev/null
+        source '${inst_repo}/install.sh' --with-root --user-bashrc '${user_rc}' --root-bashrc '${root_rc}' >/dev/null
         [[ \$- == *e* ]] && echo 'SETE_LEAK' || echo 'SETE_OK'
         declare -F sai >/dev/null && echo 'SOURCED_SAI_OK'
     " 2>/dev/null
 )"
 assert_contains "$sourced_out" "SETE_OK" "sourcing install.sh does not leak set -e"
 assert_contains "$sourced_out" "SOURCED_SAI_OK" "sourcing install.sh auto-sources user bashrc into current shell"
+"${inst_repo}/install.sh" --uninstall --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 
-# 7c. Test install.sh installs fzf via apt-get when fzf is missing
+# 7c. Test install.sh installs fzf via sudo (or su fallback) when fzf is missing
 mkdir -p "${TMP_DIR}/no_fzf_bin" "${TMP_DIR}/apt_bin"
 for tool in bash dirname readlink cat awk grep cp chmod mkdir rm mktemp test printf git sed tr cut; do
     tool_path="$(command -v "$tool" || true)"
@@ -241,12 +242,43 @@ apt_log="${TMP_DIR}/apt_install.log"
 : > "$apt_log"
 cat > "${TMP_DIR}/apt_bin/sudo" <<EOF
 #!/usr/bin/env bash
+if [[ "\$1" == "-n" || "\$1" == "-v" ]]; then
+    exit 0
+fi
 printf '%s\n' "\$*" >> "${apt_log}"
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "${TMP_DIR}/apt_bin/apt-get"
 chmod +x "${TMP_DIR}/apt_bin/sudo" "${TMP_DIR}/apt_bin/apt-get"
-PATH="${TMP_DIR}/apt_bin:${TMP_DIR}/no_fzf_bin" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
-assert_eq $'apt-get update\napt-get install -y fzf' "$(cat "$apt_log")" "install.sh installs fzf when missing"
+PATH="${TMP_DIR}/apt_bin:${TMP_DIR}/no_fzf_bin" "${inst_repo}/install.sh" --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+assert_contains "$(cat "$apt_log")" "apt-get update && apt-get install -y fzf" "install.sh installs fzf via sudo when missing"
+
+# 7d. Test validate prompt for installing to root (n skips root, y includes root)
+"${inst_repo}/install.sh" --uninstall --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
+val_inst_err="${TMP_DIR}/val_inst_err.txt"
+PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" <<< 'n' >/dev/null 2>"$val_inst_err"
+assert_contains "$(cat "$val_inst_err")" "are you sure? install to root (${root_rc}) too? [y/n]" "install.sh prompts with validate for root"
+assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$user_rc" || true)" "answering n still installs user bashrc"
+assert_eq "0" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc" || true)" "answering n skips root bashrc"
+
+PATH="${TMP_DIR}/fzf_bin:${PATH}" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" <<< 'y' >/dev/null 2>/dev/null
+assert_eq "1" "$(grep -cF '# >>> lazy-bashrc >>>' "$root_rc" || true)" "answering y installs root bashrc too"
+
+# 7e. Test su fallback when sudo fails/unavailable (root password path for deps + root bashrc)
+su_log="${TMP_DIR}/su_fallback.log"
+: > "$su_log"
+mkdir -p "${TMP_DIR}/su_bin"
+printf '#!/usr/bin/env bash\nexit 1\n' > "${TMP_DIR}/su_bin/sudo"
+cat > "${TMP_DIR}/su_bin/su" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${su_log}"
+EOF
+printf '#!/usr/bin/env bash\nexit 0\n' > "${TMP_DIR}/su_bin/apt-get"
+chmod +x "${TMP_DIR}/su_bin/sudo" "${TMP_DIR}/su_bin/su" "${TMP_DIR}/su_bin/apt-get"
+chmod 444 "$root_rc"
+PATH="${TMP_DIR}/su_bin:${TMP_DIR}/no_fzf_bin" "${inst_repo}/install.sh" --with-root --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null 2>/dev/null
+chmod 644 "$root_rc"
+assert_contains "$(cat "$su_log")" "apt-get update && apt-get install -y fzf" "install.sh falls back to su -c for deps when sudo fails"
+assert_contains "$(cat "$su_log")" "Installed lazy-bashrc hook into" "install.sh falls back to su -c for root bashrc when sudo fails"
 
 # 8. Test external symlinked project bashrc loading (e.g. snake.bashrc) + broken symlink handling
 proj_ext="${TMP_DIR}/external_snake"
