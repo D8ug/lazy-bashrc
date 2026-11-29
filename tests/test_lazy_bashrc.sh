@@ -73,6 +73,7 @@ bash -n \
     "${REPO_DIR}/aliases/system.sh" \
     "${REPO_DIR}/functions/c_dev.sh" \
     "${REPO_DIR}/functions/examples.sh" \
+    "${REPO_DIR}/functions/fzf.sh" \
     "${REPO_DIR}/functions/navigation.sh" \
     "${REPO_DIR}/functions/refresh.sh" \
     "${REPO_DIR}/functions/system.sh" \
@@ -726,6 +727,17 @@ assert_contains "$mock_c_log" "vim hello.c" "vimc opens file in vim"
 assert_contains "$mock_c_log" "gcc -Werror -Wall -o ./mybin hello.c" "compc compiles with -Werror -Wall"
 assert_contains "$mock_c_log" "sudo ./mybin" "srunc runs ./mybin with sudo"
 assert_contains "$mock_c_log" "gcc -o ./mybin hello.c" "compcd compiles without -Werror -Wall"
+
+# 17. Test Ctrl+R fzf history key binding in interactive shell
+if command -v fzf >/dev/null 2>&1; then
+    ctrl_r_bind="$(
+        bash --norc -i -c "
+            source '${REPO_DIR}/init.sh'
+            bind -X | grep -F '\\C-r'
+        " 2>/dev/null || true
+    )"
+    assert_contains "$ctrl_r_bind" "__fzf_history__" "Ctrl+R is bound to fzf history search in interactive shells"
+fi
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
