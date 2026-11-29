@@ -75,6 +75,7 @@ bash -n \
     "${REPO_DIR}/functions/examples.sh" \
     "${REPO_DIR}/functions/fzf.sh" \
     "${REPO_DIR}/functions/navigation.sh" \
+    "${REPO_DIR}/functions/prompt.sh" \
     "${REPO_DIR}/functions/refresh.sh" \
     "${REPO_DIR}/functions/system.sh" \
     "${REPO_DIR}/tests/test_lazy_bashrc.sh"
@@ -666,7 +667,7 @@ chmod +x "${TMP_DIR}/sys_bin/whoami"
 sys_out="$(
     PATH="${TMP_DIR}/bin:${TMP_DIR}/sys_bin:${PATH}" bash --norc -i -c "
         set -o history
-        source '${REPO_DIR}/init.sh'
+        LAZY_PS1_ENABLE=0 source '${REPO_DIR}/init.sh'
         LAZY_COLOR=never
         export MOCK_WHOAMI=d8ug
         am_root && echo 'ROOT1=yes' || echo 'ROOT1=no'
@@ -738,6 +739,21 @@ if command -v fzf >/dev/null 2>&1; then
     )"
     assert_contains "$ctrl_r_bind" "__fzf_history__" "Ctrl+R is bound to fzf history search in interactive shells"
 fi
+
+# 18. Test custom PS1 prompt (user@host, cwd, git branch, dirty *, non-zero exit code)
+ps1_out="$(
+    bash --norc -i -c "
+        cd '${git_work}'
+        NO_COLOR=1 source '${REPO_DIR}/init.sh'
+        echo \"CLEAN_PS1=\$PS1\"
+        printf 'dirty\n' >> '${git_work}/tracked.txt'
+        (exit 42); NO_COLOR=1 _lazy_update_ps1
+        echo \"DIRTY_ERR_PS1=\$PS1\"
+        git checkout -- tracked.txt
+    " 2>/dev/null
+)"
+assert_contains "$ps1_out" 'CLEAN_PS1=╭─\u@\h \w (feat/amend-push)\n╰─\$ ' "PS1 includes user@host, cwd, and clean git branch"
+assert_contains "$ps1_out" 'DIRTY_ERR_PS1=╭─\u@\h \w (feat/amend-push*)\n╰─[42]\$ ' "PS1 marks dirty branch with * and shows non-zero exit status"
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
