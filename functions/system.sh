@@ -5,7 +5,7 @@ am_root() {
     [[ "$(whoami)" == "root" ]]
 }
 
-# Rerun the previous interactive shell command with sudo.
+# Rerun the previous interactive shell command as root with lazy-bashrc loaded.
 plz() {
     local last_cmd
     last_cmd="$(fc -ln -1 -1 2>/dev/null || true)"
@@ -23,17 +23,11 @@ plz() {
         return 1
     fi
 
-    if [[ "$last_cmd" == sudo\ * ]]; then
-        last_cmd="${last_cmd#sudo }"
-    fi
+    [[ "$last_cmd" == sudo\ * ]] && last_cmd="${last_cmd#sudo }"
 
-    if [[ "$last_cmd" == *[\|\&\;\<\>]* ]]; then
-        lazy_run sudo bash -c "$last_cmd"
-    else
-        local -a cmd_parts=()
-        eval "cmd_parts=($last_cmd)"
-        lazy_run sudo "${cmd_parts[@]}"
-    fi
+    local q_init
+    printf -v q_init '%q' "${LAZY_BASHRC_DIR}/init.sh"
+    lazy_run sudo bash -c "source ${q_init} && ${last_cmd}"
 }
 lazy_register plz
 

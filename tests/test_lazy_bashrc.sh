@@ -685,8 +685,24 @@ sys_out="$(
 me="$(id -un):$(id -gn)"
 assert_contains "$sys_out" "ROOT1=no" "am_root returns false when not root"
 assert_contains "$sys_out" "ROOT2=yes" "am_root returns true when whoami is root"
-assert_eq $'sudo chown '"${me}"$' '"${nav2_dir}"$'/file1.txt\nsudo chown -R '"${me}"$' '"${nav2_dir}"$'/alpha\nsudo apt update' "$(cat "$MOCK_LOG")" "own, ownr, and plz invoke sudo cleanly"
-assert_contains "$(cat "${TMP_DIR}/sys_err.txt")" "sudo apt update" "dr plz traces sudo with previous command"
+assert_eq $'sudo chown '"${me}"$' '"${nav2_dir}"$'/file1.txt\nsudo chown -R '"${me}"$' '"${nav2_dir}"$'/alpha\nsudo bash -c source '"${REPO_DIR}"$'/init.sh && apt update' "$(cat "$MOCK_LOG")" "own, ownr, and plz invoke sudo cleanly"
+assert_contains "$(cat "${TMP_DIR}/sys_err.txt")" 'sudo bash -c source\ ' "dr plz traces sudo bash -c with previous command"
+
+# Verify plz payload actually loads lazy-bashrc functions inside bash -c (e.g. c and gcom)
+plz_exec_out="$(
+    bash --norc -i -c "
+        set -o history
+        LAZY_PS1_ENABLE=0 source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        sudo() { \"\$@\"; }
+        history -s 'c'
+        plz >/dev/null 2>&1 && echo 'PLZ_C_OK'
+        history -s 'dr gcom'
+        plz 2>&1
+    "
+)"
+assert_contains "$plz_exec_out" "PLZ_C_OK" "plz runs lazy-bashrc function c without command not found"
+assert_contains "$plz_exec_out" "git checkout main" "plz runs lazy-bashrc functions inside root bash shell"
 
 # Test compc, compcd, runc, srunc, runcd, vimc
 cdev_dir="${TMP_DIR}/cdev"
