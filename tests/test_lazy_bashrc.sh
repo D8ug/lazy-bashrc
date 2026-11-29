@@ -71,9 +71,11 @@ bash -n \
     "${REPO_DIR}/aliases/apt.sh" \
     "${REPO_DIR}/aliases/git.sh" \
     "${REPO_DIR}/aliases/system.sh" \
+    "${REPO_DIR}/functions/c_dev.sh" \
     "${REPO_DIR}/functions/examples.sh" \
     "${REPO_DIR}/functions/navigation.sh" \
     "${REPO_DIR}/functions/refresh.sh" \
+    "${REPO_DIR}/functions/system.sh" \
     "${REPO_DIR}/tests/test_lazy_bashrc.sh"
 PASS_COUNT=$(( PASS_COUNT + 1 ))
 
@@ -610,6 +612,120 @@ val_out="$(
 )"
 assert_eq $'YES1\nYES2\nNO3\nNO4' "$val_out" "validate returns 0 for y/YES and 1 for n/empty"
 assert_eq "are you sure? delete temp files? [y/n] are you sure? drop table? [y/n] are you sure? force push? [y/n] are you sure? [y/n] " "$(cat "$val_err")" "validate formats prompt cleanly on stderr"
+
+# 16. Test mcdir, cd_and_ls/cnl, fuzzy_cd/fcd, fuzzy_cp/fcp, am_root, own/ownr, plz, compc*/runc*/vimc
+nav2_dir="${TMP_DIR}/nav2"
+mkdir -p "${nav2_dir}/alpha/sub" "${nav2_dir}/beta"
+printf 'hello\n' > "${nav2_dir}/file1.txt"
+printf 'world\n' > "${nav2_dir}/file2.txt"
+
+nav2_out="${TMP_DIR}/nav2_out.txt"
+nav2_err="${TMP_DIR}/nav2_err.txt"
+cat > "${TMP_DIR}/fzf_bin/fzf" <<'EOF'
+#!/usr/bin/env bash
+grep -E 'alpha/sub|file[12]\.txt'
+EOF
+chmod +x "${TMP_DIR}/fzf_bin/fzf"
+
+PATH="${TMP_DIR}/fzf_bin:${PATH}" bash -c "
+    cd '${nav2_dir}'
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr mcdir created_dir
+    echo \"EXISTS_AFTER_DR=\$([[ -d created_dir ]] && echo yes || echo no)\"
+    mcdir created_dir
+    echo \"PWD_AFTER_MCDIR=\${PWD}\"
+    cnl '${nav2_dir}/alpha'
+    cd '${nav2_dir}'
+    dr fcp
+    echo \"GOCHA_AFTER_DR=\$([[ -d gocha ]] && echo yes || echo no)\"
+    fcp
+    fcd
+    echo \"PWD_AFTER_FCD=\${PWD}\"
+" >"$nav2_out" 2>"$nav2_err"
+
+nav2_out_c="$(cat "$nav2_out")"
+assert_contains "$nav2_out_c" "EXISTS_AFTER_DR=no" "dr mcdir does not create dir"
+assert_contains "$nav2_out_c" "PWD_AFTER_MCDIR=${nav2_dir}/created_dir" "mcdir creates and enters dir"
+assert_contains "$nav2_out_c" "sub" "cnl lists target directory contents"
+assert_contains "$nav2_out_c" "GOCHA_AFTER_DR=no" "dr fcp does not create ./gocha"
+assert_eq "yes" "$([[ -f "${nav2_dir}/gocha/file1.txt" && -f "${nav2_dir}/gocha/file2.txt" ]] && echo yes || echo no)" "fcp copies selected files into ./gocha/"
+assert_contains "$nav2_out_c" "PWD_AFTER_FCD=${nav2_dir}/alpha/sub" "fcd changes into fzf-selected dir"
+assert_contains "$(cat "$nav2_err")" $'fuzzy_cd\n  cd alpha/sub' "fcd traces fuzzy_cd -> cd"
+
+# Test am_root, own/ownr, plz
+mkdir -p "${TMP_DIR}/sys_bin"
+cat > "${TMP_DIR}/sys_bin/whoami" <<'EOF'
+#!/usr/bin/env bash
+echo "${MOCK_WHOAMI:-d8ug}"
+EOF
+chmod +x "${TMP_DIR}/sys_bin/whoami"
+
+: > "$MOCK_LOG"
+sys_out="$(
+    PATH="${TMP_DIR}/bin:${TMP_DIR}/sys_bin:${PATH}" bash --norc -i -c "
+        set -o history
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        export MOCK_WHOAMI=d8ug
+        am_root && echo 'ROOT1=yes' || echo 'ROOT1=no'
+        export MOCK_WHOAMI=root
+        am_root && echo 'ROOT2=yes' || echo 'ROOT2=no'
+        export MOCK_WHOAMI=d8ug
+        dr own '${nav2_dir}/file1.txt'
+        own '${nav2_dir}/file1.txt' >/dev/null
+        ownr '${nav2_dir}/alpha' >/dev/null
+        history -s 'apt update'
+        dr plz
+        plz >/dev/null
+    " 2>"${TMP_DIR}/sys_err.txt"
+)"
+me="$(id -un):$(id -gn)"
+assert_contains "$sys_out" "ROOT1=no" "am_root returns false when not root"
+assert_contains "$sys_out" "ROOT2=yes" "am_root returns true when whoami is root"
+assert_eq $'sudo chown '"${me}"$' '"${nav2_dir}"$'/file1.txt\nsudo chown -R '"${me}"$' '"${nav2_dir}"$'/alpha\nsudo apt update' "$(cat "$MOCK_LOG")" "own, ownr, and plz invoke sudo cleanly"
+assert_contains "$(cat "${TMP_DIR}/sys_err.txt")" "sudo apt update" "dr plz traces sudo with previous command"
+
+# Test compc, compcd, runc, srunc, runcd, vimc
+cdev_dir="${TMP_DIR}/cdev"
+mkdir -p "$cdev_dir" "${TMP_DIR}/c_bin"
+cat > "${TMP_DIR}/c_bin/gcc" <<EOF
+#!/usr/bin/env bash
+printf 'gcc %s\n' "\$*" >> "${MOCK_LOG}"
+cat > ./mybin <<'BIN'
+#!/usr/bin/env bash
+echo "MYBIN_RAN"
+BIN
+EOF
+cat > "${TMP_DIR}/c_bin/vim" <<EOF
+#!/usr/bin/env bash
+printf 'vim %s\n' "\$*" >> "${MOCK_LOG}"
+EOF
+chmod +x "${TMP_DIR}/c_bin/gcc" "${TMP_DIR}/c_bin/vim"
+
+: > "$MOCK_LOG"
+cdev_out="$(
+    PATH="${TMP_DIR}/c_bin:${TMP_DIR}/bin:${PATH}" bash -c "
+        cd '${cdev_dir}'
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        dr vimc hello
+        echo \"VIMC_AFTER_DR=\$([[ -e hello.c ]] && echo yes || echo no)\"
+        vimc hello
+        runc hello.c
+        srunc hello.c >/dev/null
+        runcd hello.c
+    " 2>"${TMP_DIR}/cdev_err.txt"
+)"
+assert_contains "$cdev_out" "VIMC_AFTER_DR=no" "dr vimc does not create hello.c"
+assert_contains "$(cat "${cdev_dir}/hello.c")" "int main(int argc, char *argv[])" "vimc creates formatted C main skeleton"
+assert_contains "$cdev_out" "MYBIN_RAN" "runc and runcd execute ./mybin"
+assert_eq "yes" "$([[ -x "${cdev_dir}/mybin" && -r "${cdev_dir}/mybin" ]] && echo yes || echo no)" "compc sets readable + executable permissions on ./mybin"
+mock_c_log="$(cat "$MOCK_LOG")"
+assert_contains "$mock_c_log" "vim hello.c" "vimc opens file in vim"
+assert_contains "$mock_c_log" "gcc -Werror -Wall -o ./mybin hello.c" "compc compiles with -Werror -Wall"
+assert_contains "$mock_c_log" "sudo ./mybin" "srunc runs ./mybin with sudo"
+assert_contains "$mock_c_log" "gcc -o ./mybin hello.c" "compcd compiles without -Werror -Wall"
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

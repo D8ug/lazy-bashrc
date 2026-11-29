@@ -25,9 +25,11 @@ lazy-bashrc/
 │   ├── git.sh           # Git shortcuts & workflow functions (gco, gs, gam, gps*, etc.)
 │   └── system.sh        # System shortcuts (sus -> sudo su)
 ├── functions/
+│   ├── c_dev.sh         # compc, runc, srunc, compcd, runcd, vimc
 │   ├── examples.sh      # Example composite functions (commented out)
-│   ├── navigation.sh    # cd-work, cb -> cd to lazy-bashrc repo
-│   └── refresh.sh       # refresh -> runs refresh.sh and sources ~/.bashrc
+│   ├── navigation.sh    # cd-work, cb, c.., b, mcdir, cd_and_ls, cnl, fuzzy_cd, fcd
+│   ├── refresh.sh       # refresh -> runs refresh.sh and sources ~/.bashrc
+│   └── system.sh        # plz, am_root, fuzzy_cp, fcp, own, ownr
 ├── projects/
 │   └── README.md        # Drop symlinks here (e.g. snake.bashrc -> external repo)
 └── tests/
@@ -76,6 +78,19 @@ refresh
 | `cb` | `cd-work lazy-bashrc` (`cd /opt/git/lazy-bashrc`) |
 | `c`, `cc`, `ccc`, ... | `cd ..`, `cd ../..`, `cd ../../..`, ... (up to 16 levels) |
 | `b` | `cd -` (switch back to previous directory) |
+| `mcdir <dir>` | `mkdir -p <dir>` and `cd <dir>` |
+| `cd_and_ls [dir]` / `cnl [dir]` | `cd` into `[dir]` and run `ls` |
+| `fuzzy_cd [q]` / `fcd [q]` | Fuzzy-select a subdirectory with `fzf` and `cd` into it |
+| `fuzzy_cp [q]` / `fcp [q]` | Fuzzy-select files with `fzf` and copy them into `./gocha/` |
+| `plz` | Reruns the previous command with `sudo` |
+| `am_root` | Returns `0` if `whoami` is `root` |
+| `own <path...>` / `ownr <path...>` | `chown` (or recursive `chown -R`) path(s) to current user |
+| `compc <files...>` | Compiles C files with `gcc -Werror -Wall -o ./mybin` and `chmod 755 ./mybin` |
+| `compcd <files...>` | Same as `compc` without `-Werror -Wall` |
+| `runc <files...>` | Runs `compc <files...>` then `./mybin` |
+| `srunc <files...>` | Runs `compc <files...>` then `sudo ./mybin` |
+| `runcd <files...>` | Runs `compcd <files...>` then `./mybin` |
+| `vimc <name>` | Creates `<name>.c` with a C `main` skeleton (if missing) and opens `vim` |
 | `refresh [rc]` | Runs `refresh.sh` and sources `~/.bashrc` (or `[rc]`) in current shell |
 | `sus [args...]` | `sudo su [args...]` |
 | `log_color <color> <msg>` | Prints `<msg>` to `stderr` using a named color (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`) or ANSI code |
