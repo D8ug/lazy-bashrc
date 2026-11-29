@@ -596,5 +596,20 @@ bash -c "
 " >/dev/null 2>"$log_plain_err"
 assert_eq $'plain error\nplain blue' "$(cat "$log_plain_err")" "log_<color> strips ANSI when LAZY_COLOR=never"
 
+# 15. Test validate confirmation helper
+val_err="${TMP_DIR}/val_err.txt"
+val_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        validate 'delete temp files' <<< 'y' && echo 'YES1' || echo 'NO1'
+        validate 'drop table?' <<< 'YES' && echo 'YES2' || echo 'NO2'
+        validate 'force push' <<< 'n' && echo 'YES3' || echo 'NO3'
+        validate <<< '' && echo 'YES4' || echo 'NO4'
+    " 2>"$val_err"
+)"
+assert_eq $'YES1\nYES2\nNO3\nNO4' "$val_out" "validate returns 0 for y/YES and 1 for n/empty"
+assert_eq "are you sure? delete temp files? [y/n] are you sure? drop table? [y/n] are you sure? force push? [y/n] are you sure? [y/n] " "$(cat "$val_err")" "validate formats prompt cleanly on stderr"
+
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
