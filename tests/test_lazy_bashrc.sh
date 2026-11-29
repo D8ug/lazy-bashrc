@@ -680,13 +680,19 @@ sys_out="$(
         history -s 'apt update'
         dr plz
         plz >/dev/null
+        history -s 'gcom'
+        plz >/dev/null
+        history -s 'c'
+        plz && echo 'PLZ_C=unexpected_ok' || echo 'PLZ_C=rejected'
     " 2>"${TMP_DIR}/sys_err.txt"
 )"
 me="$(id -un):$(id -gn)"
 assert_contains "$sys_out" "ROOT1=no" "am_root returns false when not root"
 assert_contains "$sys_out" "ROOT2=yes" "am_root returns true when whoami is root"
-assert_eq $'sudo chown '"${me}"$' '"${nav2_dir}"$'/file1.txt\nsudo chown -R '"${me}"$' '"${nav2_dir}"$'/alpha\nsudo apt update' "$(cat "$MOCK_LOG")" "own, ownr, and plz invoke sudo cleanly"
+assert_contains "$sys_out" "PLZ_C=rejected" "plz refuses running cd builtin from c with sudo"
+assert_eq $'sudo chown '"${me}"$' '"${nav2_dir}"$'/file1.txt\nsudo chown -R '"${me}"$' '"${nav2_dir}"$'/alpha\nsudo apt update\nsudo git checkout main' "$(cat "$MOCK_LOG")" "own, ownr, and plz (including lazy_alias expansion) invoke sudo cleanly"
 assert_contains "$(cat "${TMP_DIR}/sys_err.txt")" "sudo apt update" "dr plz traces sudo with previous command"
+assert_contains "$(cat "${TMP_DIR}/sys_err.txt")" "cannot run shell builtin 'cd' with sudo" "plz explains why c cannot run under sudo"
 
 # Test compc, compcd, runc, srunc, runcd, vimc
 cdev_dir="${TMP_DIR}/cdev"

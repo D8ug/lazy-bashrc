@@ -6,6 +6,7 @@
 
 # Reset registry on source so reloading ~/.bashrc stays clean and idempotent.
 declare -gA _LAZY_FUNCTIONS=()
+declare -gA _LAZY_ALIAS_CMDS=()
 : "${_LAZY_DEPTH:=0}"
 : "${LAZY_DRY_RUN:=0}"
 
@@ -176,6 +177,7 @@ lazy_alias() {
     # Remove any pre-existing shell alias so Bash parses the function definition cleanly.
     unalias "$name" 2>/dev/null || true
     eval "${name}() { lazy_run ${quoted_cmd}\"\$@\"; }"
+    _LAZY_ALIAS_CMDS["$name"]="$quoted_cmd"
     lazy_register "$name"
 }
 

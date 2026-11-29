@@ -6,6 +6,7 @@ am_root() {
 }
 
 # Rerun the previous interactive shell command with sudo.
+# Expands lazy_alias and shell aliases so `sudo` receives the real command.
 plz() {
     local last_cmd
     last_cmd="$(fc -ln -1 -1 2>/dev/null || true)"
@@ -23,17 +24,53 @@ plz() {
         return 1
     fi
 
-    if [[ "$last_cmd" == sudo\ * ]]; then
-        last_cmd="${last_cmd#sudo }"
+    if [[ "$last_cmd" == *[\|\&\;\<\>]* ]]; then
+        [[ "$last_cmd" == sudo\ * ]] && last_cmd="${last_cmd#sudo }"
+        lazy_run sudo bash -c "$last_cmd"
+        return $?
     fi
 
-    if [[ "$last_cmd" == *[\|\&\;\<\>]* ]]; then
-        lazy_run sudo bash -c "$last_cmd"
-    else
-        local -a cmd_parts=()
-        eval "cmd_parts=($last_cmd)"
-        lazy_run sudo "${cmd_parts[@]}"
-    fi
+    local -a cmd_parts=()
+    eval "cmd_parts=($last_cmd)"
+    (( ${#cmd_parts[@]} )) || return 1
+
+    [[ "${cmd_parts[0]}" == "sudo" ]] && cmd_parts=("${cmd_parts[@]:1}")
+
+    local hops=0 head_cmd
+    local -a expanded=()
+    while (( hops < 10 && ${#cmd_parts[@]} > 0 )); do
+        head_cmd="${cmd_parts[0]}"
+        if [[ -n "${_LAZY_ALIAS_CMDS[$head_cmd]:-}" ]]; then
+            eval "expanded=(${_LAZY_ALIAS_CMDS[$head_cmd]})"
+            cmd_parts=("${expanded[@]}" "${cmd_parts[@]:1}")
+            hops=$(( hops + 1 ))
+        elif [[ -n "${BASH_ALIASES[$head_cmd]:-}" ]]; then
+            eval "expanded=(${BASH_ALIASES[$head_cmd]})"
+            cmd_parts=("${expanded[@]}" "${cmd_parts[@]:1}")
+            hops=$(( hops + 1 ))
+        else
+            break
+        fi
+    done
+
+    (( ${#cmd_parts[@]} )) || return 1
+    [[ "${cmd_parts[0]}" == "sudo" ]] && cmd_parts=("${cmd_parts[@]:1}")
+    (( ${#cmd_parts[@]} )) || return 1
+
+    local cmd_kind
+    cmd_kind="$(type -t "${cmd_parts[0]}" 2>/dev/null || true)"
+    case "$cmd_kind" in
+        builtin|keyword)
+            printf "plz: cannot run shell %s '%s' with sudo\n" "$cmd_kind" "${cmd_parts[0]}" >&2
+            return 1
+            ;;
+        function)
+            printf "plz: '%s' is a shell function and cannot be run with sudo\n" "${cmd_parts[0]}" >&2
+            return 1
+            ;;
+    esac
+
+    lazy_run sudo "${cmd_parts[@]}"
 }
 lazy_register plz
 
