@@ -8,6 +8,9 @@ lazy_alias gl git log --oneline
 lazy_alias gpl git pull
 lazy_alias gcmm git commit --amend
 lazy_alias gcp git cherry-pick
+lazy_alias grbs git rebase
+lazy_alias grbsm grbs main
+lazy_alias grbsd grbs develop
 
 # Create and check out a new branch; prompts if no name is given.
 gcob() {

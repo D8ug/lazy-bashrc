@@ -71,6 +71,9 @@ refresh
 | `gpl [args...]` | `git pull [args...]` |
 | `gcmm [args...]` | `git commit --amend [args...]` |
 | `gcp <args...>` | `git cherry-pick <args...>` |
+| `grbs <args...>` | `git rebase <args...>` |
+| `grbsm [args...]` | `grbs main [args...]` (`git rebase main [args...]`) |
+| `grbsd [args...]` | `grbs develop [args...]` (`git rebase develop [args...]`) |
 | `gps [args...]` | `git push [args...] origin <current_branch>` |
 | `gpsf [args...]` | `git push --force-with-lease [args...] origin <current_branch>` |
 | `gpsfff [args...]` | `git push --force [args...] origin <current_branch>` |

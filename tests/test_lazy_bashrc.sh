@@ -306,7 +306,7 @@ git -C "$git_work" checkout -b develop >/dev/null 2>&1
 git -C "$git_work" checkout -b feature/alpha >/dev/null 2>&1
 git -C "$git_work" checkout main >/dev/null 2>&1
 
-# 9a. Test dr traces for gs, gcom, gcod, gl, gcmm, gcp, gps, gpsf, gpsfff, gcob (arg & prompt)
+# 9a. Test dr traces for gs, gcom, gcod, gl, gcmm, gcp, grbs, grbsm, grbsd, gps, gpsf, gpsfff, gcob (arg & prompt)
 git_dr_err="${TMP_DIR}/git_dr_err.txt"
 bash -c "
     cd '${git_work}'
@@ -318,6 +318,9 @@ bash -c "
     dr gl -n 5
     dr gcmm --no-edit
     dr gcp abc123
+    dr grbs topic
+    dr grbsm
+    dr grbsd
     dr gps
     dr gpsf
     dr gpsfff
@@ -332,6 +335,9 @@ assert_contains "$git_dr_content" $'gco develop\n  git checkout develop' "dr gco
 assert_contains "$git_dr_content" "git log --oneline -n 5" "dr gl trace"
 assert_contains "$git_dr_content" "git commit --amend --no-edit" "dr gcmm trace"
 assert_contains "$git_dr_content" "git cherry-pick abc123" "dr gcp trace"
+assert_contains "$git_dr_content" "git rebase topic" "dr grbs trace"
+assert_contains "$git_dr_content" $'grbs main\n  git rebase main' "dr grbsm nested trace"
+assert_contains "$git_dr_content" $'grbs develop\n  git rebase develop' "dr grbsd nested trace"
 assert_contains "$git_dr_content" "git push origin main" "dr gps trace"
 assert_contains "$git_dr_content" "git push --force-with-lease origin main" "dr gpsf trace"
 assert_contains "$git_dr_content" "git push --force origin main" "dr gpsfff trace"
@@ -435,6 +441,54 @@ bash -c "
 
 assert_eq "?? untracked.txt" "$(git -C "$git_work" status --porcelain)" "live gacmmnp commits tracked & prestaged files while leaving untracked.txt untracked"
 assert_eq "$(git -C "$git_work" rev-parse HEAD)" "$(git -C "$git_bare" rev-parse refs/heads/feat/amend-push)" "live gacmmnp force-pushes amended commit to origin"
+
+# 9d. Test live grbs, grbsm, and grbsd in an isolated repo
+rebase_repo="${TMP_DIR}/rebase_repo"
+git init -b main "$rebase_repo" >/dev/null 2>&1
+git -C "$rebase_repo" config user.name "Test User"
+git -C "$rebase_repo" config user.email "test@example.com"
+printf 'base\n' > "${rebase_repo}/app.txt"
+git -C "$rebase_repo" add app.txt
+git -C "$rebase_repo" commit -m "base" >/dev/null 2>&1
+base_sha="$(git -C "$rebase_repo" rev-parse HEAD)"
+
+git -C "$rebase_repo" checkout -b develop >/dev/null 2>&1
+printf 'dev1\n' > "${rebase_repo}/dev.txt"
+git -C "$rebase_repo" add dev.txt
+git -C "$rebase_repo" commit -m "develop commit" >/dev/null 2>&1
+
+git -C "$rebase_repo" checkout main >/dev/null 2>&1
+printf 'main1\n' > "${rebase_repo}/main.txt"
+git -C "$rebase_repo" add main.txt
+git -C "$rebase_repo" commit -m "main commit" >/dev/null 2>&1
+
+git -C "$rebase_repo" checkout -b topic "$base_sha" >/dev/null 2>&1
+printf 'topic1\n' > "${rebase_repo}/topic.txt"
+git -C "$rebase_repo" add topic.txt
+git -C "$rebase_repo" commit -m "topic commit" >/dev/null 2>&1
+
+git -C "$rebase_repo" checkout -b feat/rebase-test "$base_sha" >/dev/null 2>&1
+printf 'feat1\n' > "${rebase_repo}/feat.txt"
+git -C "$rebase_repo" add feat.txt
+git -C "$rebase_repo" commit -m "feature commit" >/dev/null 2>&1
+
+live_rebase_out="$(
+    bash -c "
+        cd '${rebase_repo}'
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        grbsd >/dev/null 2>&1
+        git merge-base --is-ancestor develop HEAD && echo 'REBASED_DEVELOP=yes'
+        grbsm >/dev/null 2>&1
+        git merge-base --is-ancestor main HEAD && echo 'REBASED_MAIN=yes'
+        grbs topic >/dev/null 2>&1
+        git merge-base --is-ancestor topic HEAD && echo 'REBASED_TOPIC=yes'
+    " 2>/dev/null
+)"
+
+assert_contains "$live_rebase_out" "REBASED_DEVELOP=yes" "grbsd rebases current branch onto develop"
+assert_contains "$live_rebase_out" "REBASED_MAIN=yes" "grbsm rebases current branch onto main"
+assert_contains "$live_rebase_out" "REBASED_TOPIC=yes" "grbs <branch> rebases current branch onto target branch"
 
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"
