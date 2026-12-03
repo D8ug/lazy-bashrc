@@ -73,9 +73,9 @@ refresh
 | `gpl [args...]` | `git pull [args...]` |
 | `gcmm [args...]` | `git commit --amend [args...]` |
 | `gcp <args...>` | `git cherry-pick <args...>` |
-| `grbs <args...>` | `git rebase <args...>` |
-| `grbsm [args...]` | `grbs main [args...]` (`git rebase main [args...]`) |
-| `grbsd [args...]` | `grbs develop [args...]` (`git rebase develop [args...]`) |
+| `grbs <args...>` | `git rebase -i <args...>` |
+| `grbsm [args...]` | `grbs main [args...]` (`git rebase -i main [args...]`) |
+| `grbsd [args...]` | `grbs develop [args...]` (`git rebase -i develop [args...]`) |
 | `gh [args...]` | `git stash [args...]` |
 | `ghp [args...]` | `gh pop [args...]` (`git stash pop [args...]`) |
 | `gth [args...]` | `command gh [args...]` (GitHub CLI, bypassing the `gh` stash alias) |
