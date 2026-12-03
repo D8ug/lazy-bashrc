@@ -306,7 +306,7 @@ git -C "$git_work" checkout -b develop >/dev/null 2>&1
 git -C "$git_work" checkout -b feature/alpha >/dev/null 2>&1
 git -C "$git_work" checkout main >/dev/null 2>&1
 
-# 9a. Test dr traces for gs, gcom, gcod, gl, gcmm, gcp, grbs, grbsm, grbsd, gps, gpsf, gpsfff, gcob (arg & prompt)
+# 9a. Test dr traces for gs, gcom, gcod, gd, gds, gl, gcmm, gcp, grbs, grbsm, grbsd, gps, gpsf, gpsfff, gcob (arg & prompt)
 git_dr_err="${TMP_DIR}/git_dr_err.txt"
 bash -c "
     cd '${git_work}'
@@ -315,6 +315,8 @@ bash -c "
     dr gs
     dr gcom
     dr gcod
+    dr gd
+    dr gds
     dr gl -n 5
     dr gcmm --no-edit
     dr gcp abc123
@@ -332,6 +334,8 @@ git_dr_content="$(cat "$git_dr_err")"
 assert_contains "$git_dr_content" "git status" "dr gs trace"
 assert_contains "$git_dr_content" $'gco main\n  git checkout main' "dr gcom nested trace"
 assert_contains "$git_dr_content" $'gco develop\n  git checkout develop' "dr gcod nested trace"
+assert_contains "$git_dr_content" "git diff" "dr gd trace"
+assert_contains "$git_dr_content" $'gd --staged\n  git diff --staged' "dr gds nested trace"
 assert_contains "$git_dr_content" "git log --oneline --graph --decorate -n 5" "dr gl trace"
 assert_contains "$git_dr_content" "git commit --amend --no-edit" "dr gcmm trace"
 assert_contains "$git_dr_content" "git cherry-pick abc123" "dr gcp trace"
@@ -491,6 +495,41 @@ live_rebase_out="$(
 assert_contains "$live_rebase_out" "REBASED_DEVELOP=yes" "grbsd rebases current branch onto develop"
 assert_contains "$live_rebase_out" "REBASED_MAIN=yes" "grbsm rebases current branch onto main"
 assert_contains "$live_rebase_out" "REBASED_TOPIC=yes" "grbs <branch> rebases current branch onto target branch"
+
+# 9e. Test live gd and gds in an isolated repo
+diff_repo="${TMP_DIR}/diff_repo"
+git init -b main "$diff_repo" >/dev/null 2>&1
+git -C "$diff_repo" config user.name "Test User"
+git -C "$diff_repo" config user.email "test@example.com"
+printf 'base\n' > "${diff_repo}/app.txt"
+printf 'staged_base\n' > "${diff_repo}/staged.txt"
+git -C "$diff_repo" add app.txt staged.txt
+git -C "$diff_repo" commit -m "base" >/dev/null 2>&1
+
+printf 'unstaged_change\n' >> "${diff_repo}/app.txt"
+printf 'staged_change\n' >> "${diff_repo}/staged.txt"
+git -C "$diff_repo" add staged.txt
+
+live_diff_out="$(
+    bash -c "
+        cd '${diff_repo}'
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        echo '===GD==='
+        gd
+        echo '===GDS==='
+        gds
+    " 2>/dev/null
+)"
+
+gd_part="${live_diff_out#*===GD===}"
+gd_part="${gd_part%%===GDS===*}"
+gds_part="${live_diff_out#*===GDS===}"
+
+assert_contains "$gd_part" "+unstaged_change" "gd shows unstaged diff"
+assert_not_contains "$gd_part" "+staged_change" "gd excludes staged-only diff"
+assert_contains "$gds_part" "+staged_change" "gds shows staged diff"
+assert_not_contains "$gds_part" "+unstaged_change" "gds excludes unstaged diff"
 
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"

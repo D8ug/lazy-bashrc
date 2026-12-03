@@ -4,6 +4,8 @@ lazy_alias gco git checkout
 lazy_alias gs git status
 lazy_alias gcom gco main
 lazy_alias gcod gco develop
+lazy_alias gd git diff
+lazy_alias gds gd --staged
 lazy_alias gl git log --oneline --graph --decorate
 lazy_alias gpl git pull
 lazy_alias gcmm git commit --amend
