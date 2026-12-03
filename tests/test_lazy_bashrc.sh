@@ -306,7 +306,7 @@ git -C "$git_work" checkout -b develop >/dev/null 2>&1
 git -C "$git_work" checkout -b feature/alpha >/dev/null 2>&1
 git -C "$git_work" checkout main >/dev/null 2>&1
 
-# 9a. Test dr traces for gs, gcom, gcod, gd, gds, gl, gcmm, gcp, grbs, grbsm, grbsd, gps, gpsf, gpsfff, gcob (arg & prompt)
+# 9a. Test dr traces for gs, gcom, gcod, gd, gds, gl, gcmm, gcp, grbs, grbsm, grbsd, gh, ghp, gth, gps, gpsf, gpsfff, gcob (arg & prompt)
 git_dr_err="${TMP_DIR}/git_dr_err.txt"
 bash -c "
     cd '${git_work}'
@@ -323,6 +323,9 @@ bash -c "
     dr grbs topic
     dr grbsm
     dr grbsd
+    dr gh
+    dr ghp
+    dr gth pr list
     dr gps
     dr gpsf
     dr gpsfff
@@ -342,6 +345,9 @@ assert_contains "$git_dr_content" "git cherry-pick abc123" "dr gcp trace"
 assert_contains "$git_dr_content" "git rebase topic" "dr grbs trace"
 assert_contains "$git_dr_content" $'grbs main\n  git rebase main' "dr grbsm nested trace"
 assert_contains "$git_dr_content" $'grbs develop\n  git rebase develop' "dr grbsd nested trace"
+assert_contains "$git_dr_content" "git stash" "dr gh trace"
+assert_contains "$git_dr_content" $'gh pop\n  git stash pop' "dr ghp nested trace"
+assert_contains "$git_dr_content" "command gh pr list" "dr gth trace"
 assert_contains "$git_dr_content" "git push origin main" "dr gps trace"
 assert_contains "$git_dr_content" "git push --force-with-lease origin main" "dr gpsf trace"
 assert_contains "$git_dr_content" "git push --force origin main" "dr gpsfff trace"
@@ -530,6 +536,34 @@ assert_contains "$gd_part" "+unstaged_change" "gd shows unstaged diff"
 assert_not_contains "$gd_part" "+staged_change" "gd excludes staged-only diff"
 assert_contains "$gds_part" "+staged_change" "gds shows staged diff"
 assert_not_contains "$gds_part" "+unstaged_change" "gds excludes unstaged diff"
+
+# 9f. Test live gh (git stash), ghp (git stash pop), and gth (command gh)
+mkdir -p "${TMP_DIR}/gh_bin"
+cat > "${TMP_DIR}/gh_bin/gh" <<EOF
+#!/usr/bin/env bash
+printf 'gh %s\n' "\$*" >> "${MOCK_LOG}"
+printf 'MOCK_GH_OUT:%s\n' "\$*"
+EOF
+chmod +x "${TMP_DIR}/gh_bin/gh"
+: > "$MOCK_LOG"
+
+live_stash_gth_out="$(
+    PATH="${TMP_DIR}/gh_bin:${PATH}" bash -c "
+        cd '${diff_repo}'
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        gh >/dev/null
+        echo \"STATUS_AFTER_GH=\$(git status --porcelain)\"
+        ghp >/dev/null
+        echo \"STATUS_AFTER_GHP=\$(git status --porcelain | tr '\n' ',')\"
+        gth pr list --state open
+    " 2>/dev/null
+)"
+
+assert_eq "" "$(printf '%s\n' "$live_stash_gth_out" | sed -n 's/^STATUS_AFTER_GH=//p')" "gh stashes staged and unstaged changes"
+assert_contains "$live_stash_gth_out" "STATUS_AFTER_GHP= M app.txt," "ghp pops stashed changes back into working tree"
+assert_contains "$live_stash_gth_out" "MOCK_GH_OUT:pr list --state open" "gth runs external gh CLI bypassing gh stash function"
+assert_eq "gh pr list --state open" "$(cat "$MOCK_LOG")" "only gth invokes external gh binary"
 
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"

@@ -13,6 +13,9 @@ lazy_alias gcp git cherry-pick
 lazy_alias grbs git rebase
 lazy_alias grbsm grbs main
 lazy_alias grbsd grbs develop
+lazy_alias gth command gh
+lazy_alias gh git stash
+lazy_alias ghp gh pop
 
 # Create and check out a new branch; prompts if no name is given.
 gcob() {

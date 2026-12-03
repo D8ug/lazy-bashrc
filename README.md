@@ -76,6 +76,9 @@ refresh
 | `grbs <args...>` | `git rebase <args...>` |
 | `grbsm [args...]` | `grbs main [args...]` (`git rebase main [args...]`) |
 | `grbsd [args...]` | `grbs develop [args...]` (`git rebase develop [args...]`) |
+| `gh [args...]` | `git stash [args...]` |
+| `ghp [args...]` | `gh pop [args...]` (`git stash pop [args...]`) |
+| `gth [args...]` | `command gh [args...]` (GitHub CLI, bypassing the `gh` stash alias) |
 | `gps [args...]` | `git push [args...] origin <current_branch>` |
 | `gpsf [args...]` | `git push --force-with-lease [args...] origin <current_branch>` |
 | `gpsfff [args...]` | `git push --force [args...] origin <current_branch>` |
