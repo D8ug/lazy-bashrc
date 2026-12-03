@@ -67,6 +67,8 @@ refresh
 | `gcod` | `gco develop` (`git checkout develop`) |
 | `fgco [query]` | Fuzzy branch checkout using `fzf` |
 | `gcob [branch]` | `gco -b <branch>` (prompts `branch name> ` if omitted) |
+| `gd [args...]` | `git diff [args...]` |
+| `gds [args...]` | `gd --staged [args...]` (`git diff --staged [args...]`) |
 | `gl [args...]` | `git log --oneline --graph --decorate [args...]` |
 | `gpl [args...]` | `git pull [args...]` |
 | `gcmm [args...]` | `git commit --amend [args...]` |
