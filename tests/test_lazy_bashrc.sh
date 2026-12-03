@@ -329,7 +329,7 @@ git_dr_content="$(cat "$git_dr_err")"
 assert_contains "$git_dr_content" "git status" "dr gs trace"
 assert_contains "$git_dr_content" $'gco main\n  git checkout main' "dr gcom nested trace"
 assert_contains "$git_dr_content" $'gco develop\n  git checkout develop' "dr gcod nested trace"
-assert_contains "$git_dr_content" "git log --oneline -n 5" "dr gl trace"
+assert_contains "$git_dr_content" "git log --oneline --graph --decorate -n 5" "dr gl trace"
 assert_contains "$git_dr_content" "git commit --amend --no-edit" "dr gcmm trace"
 assert_contains "$git_dr_content" "git cherry-pick abc123" "dr gcp trace"
 assert_contains "$git_dr_content" "git push origin main" "dr gps trace"
@@ -386,6 +386,8 @@ assert_contains "$live_git_content" "AFTER_GCOB=feat/live-prompt" "gcob creates 
 assert_contains "$live_git_content" "AFTER_FGCO_QUERY=feature/alpha" "fgco passes query to fzf and checks out feature/alpha"
 assert_contains "$live_git_content" "AFTER_FGCO_PICK=develop" "fgco uses fzf interactively without query"
 assert_contains "$live_git_content" "cherry commit" "gcp cherry-picks commit and gl prints oneline log"
+assert_contains "$live_git_content" "* " "gl renders commit graph"
+assert_contains "$live_git_content" "HEAD -> feature/alpha" "gl renders branch decoration"
 
 missing_fzf_err="$(
     PATH="${TMP_DIR}/no_fzf_bin" bash -c "
