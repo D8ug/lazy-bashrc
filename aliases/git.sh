@@ -10,7 +10,7 @@ lazy_alias gl git log --oneline --graph --decorate
 lazy_alias gpl git pull
 lazy_alias gcmm git commit --amend
 lazy_alias gcp git cherry-pick
-lazy_alias grbs git rebase
+lazy_alias grbs git rebase -i
 lazy_alias grbsm grbs main
 lazy_alias grbsd grbs develop
 lazy_alias gth command gh

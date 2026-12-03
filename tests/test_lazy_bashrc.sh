@@ -342,9 +342,9 @@ assert_contains "$git_dr_content" $'gd --staged\n  git diff --staged' "dr gds ne
 assert_contains "$git_dr_content" "git log --oneline --graph --decorate -n 5" "dr gl trace"
 assert_contains "$git_dr_content" "git commit --amend --no-edit" "dr gcmm trace"
 assert_contains "$git_dr_content" "git cherry-pick abc123" "dr gcp trace"
-assert_contains "$git_dr_content" "git rebase topic" "dr grbs trace"
-assert_contains "$git_dr_content" $'grbs main\n  git rebase main' "dr grbsm nested trace"
-assert_contains "$git_dr_content" $'grbs develop\n  git rebase develop' "dr grbsd nested trace"
+assert_contains "$git_dr_content" "git rebase -i topic" "dr grbs trace"
+assert_contains "$git_dr_content" $'grbs main\n  git rebase -i main' "dr grbsm nested trace"
+assert_contains "$git_dr_content" $'grbs develop\n  git rebase -i develop' "dr grbsd nested trace"
 assert_contains "$git_dr_content" "git stash" "dr gh trace"
 assert_contains "$git_dr_content" $'gh pop\n  git stash pop' "dr ghp nested trace"
 assert_contains "$git_dr_content" "command gh pr list" "dr gth trace"
@@ -484,8 +484,16 @@ printf 'feat1\n' > "${rebase_repo}/feat.txt"
 git -C "$rebase_repo" add feat.txt
 git -C "$rebase_repo" commit -m "feature commit" >/dev/null 2>&1
 
+seq_log="${TMP_DIR}/seq_editor.log"
+: > "$seq_log"
+cat > "${TMP_DIR}/seq_editor.sh" <<EOF
+#!/usr/bin/env bash
+printf 'seq_editor:%s\n' "\$1" >> "${seq_log}"
+EOF
+chmod +x "${TMP_DIR}/seq_editor.sh"
+
 live_rebase_out="$(
-    bash -c "
+    GIT_SEQUENCE_EDITOR="${TMP_DIR}/seq_editor.sh" bash -c "
         cd '${rebase_repo}'
         source '${REPO_DIR}/init.sh'
         LAZY_COLOR=never
@@ -501,6 +509,7 @@ live_rebase_out="$(
 assert_contains "$live_rebase_out" "REBASED_DEVELOP=yes" "grbsd rebases current branch onto develop"
 assert_contains "$live_rebase_out" "REBASED_MAIN=yes" "grbsm rebases current branch onto main"
 assert_contains "$live_rebase_out" "REBASED_TOPIC=yes" "grbs <branch> rebases current branch onto target branch"
+assert_eq "3" "$(wc -l < "$seq_log" | tr -d ' ')" "grbsd, grbsm, and grbs invoke interactive rebase sequence editor"
 
 # 9e. Test live gd and gds in an isolated repo
 diff_repo="${TMP_DIR}/diff_repo"
