@@ -19,11 +19,16 @@ _lazy_compc() {
 compc()  { _lazy_compc -Werror -Wall -- "$@"; }
 compcd() { _lazy_compc -- "$@"; }
 lazy_register compc compcd
+lazy_doc compc "Compile C files with gcc -Werror -Wall -o ./mybin and chmod 755."
+lazy_doc compcd "Compile C files with gcc -o ./mybin (without -Werror -Wall) and chmod 755."
 
 runc()  { lazy_run compc "$@" && lazy_run ./mybin; }
 srunc() { lazy_run compc "$@" && lazy_run sudo ./mybin; }
 runcd() { lazy_run compcd "$@" && lazy_run ./mybin; }
 lazy_register runc srunc runcd
+lazy_doc runc "Compile with compc and execute ./mybin."
+lazy_doc srunc "Compile with compc and execute sudo ./mybin."
+lazy_doc runcd "Compile with compcd and execute ./mybin."
 
 # Create <name>.c with a formatted main() skeleton (if missing) and open in vim.
 vimc() {

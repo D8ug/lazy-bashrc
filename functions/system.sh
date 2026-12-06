@@ -65,3 +65,5 @@ _lazy_own() {
 own()  { _lazy_own "$@"; }
 ownr() { _lazy_own -R "$@"; }
 lazy_register own ownr
+lazy_doc own "Change ownership of path(s) to the current user (runs sudo chown if needed)."
+lazy_doc ownr "Recursively change ownership of path(s) to the current user (chown -R)."

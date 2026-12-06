@@ -24,6 +24,8 @@ grbsm() {
     lazy_run grbs "${LAZY_MAIN_BRANCH:-main}" "$@"
 }
 lazy_register gcom grbsm
+lazy_doc gcom "Check out the configured main branch (LAZY_MAIN_BRANCH, default: main)."
+lazy_doc grbsm "Interactive rebase onto the configured main branch (LAZY_MAIN_BRANCH, default: main)."
 
 # Create and check out a new branch; prompts if no name is given.
 gcob() {
@@ -57,6 +59,9 @@ gps()    { _lazy_gps "$@"; }
 gpsf()   { _lazy_gps --force-with-lease "$@"; }
 gpsfff() { _lazy_gps --force "$@"; }
 lazy_register gps gpsf gpsfff
+lazy_doc gps "Push the current branch to origin."
+lazy_doc gpsf "Force-push the current branch to origin with --force-with-lease."
+lazy_doc gpsfff "Force-push the current branch to origin with --force."
 
 # Show status via gs, then stage only tracked files with unstaged modifications.
 gam() {

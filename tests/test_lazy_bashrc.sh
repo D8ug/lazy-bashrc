@@ -74,6 +74,7 @@ bash -n \
     "${REPO_DIR}/functions/c_dev.sh" \
     "${REPO_DIR}/functions/examples.sh" \
     "${REPO_DIR}/functions/fzf.sh" \
+    "${REPO_DIR}/functions/help.sh" \
     "${REPO_DIR}/functions/navigation.sh" \
     "${REPO_DIR}/functions/prompt.sh" \
     "${REPO_DIR}/functions/refresh.sh" \
@@ -84,10 +85,11 @@ PASS_COUNT=$(( PASS_COUNT + 1 ))
 # 2. Test baseline loading, nullglob preservation, and pre-existing alias override
 out="$(
     bash -c "
-        shopt -u nullglob
+        shopt -u nullglob extdebug
         alias sai='echo old_alias'
         source '${REPO_DIR}/init.sh'
         shopt -q nullglob && echo 'NULLGLOB_LEAK' || echo 'NULLGLOB_OK'
+        shopt -q extdebug && echo 'EXTDEBUG_LEAK' || echo 'EXTDEBUG_OK'
         declare -F sai >/dev/null && echo 'SAI_FN_OK'
         declare -F gco >/dev/null && echo 'GCO_FN_OK'
         declare -F dr  >/dev/null && echo 'DR_FN_OK'
@@ -97,6 +99,7 @@ out="$(
     "
 )"
 assert_contains "$out" "NULLGLOB_OK" "nullglob restored after init.sh"
+assert_contains "$out" "EXTDEBUG_OK" "extdebug restored after init.sh"
 assert_contains "$out" "SAI_FN_OK" "sai function defined"
 assert_contains "$out" "GCO_FN_OK" "gco function defined"
 assert_contains "$out" "DR_FN_OK" "dr function defined"
@@ -1015,6 +1018,137 @@ ps1_out="$(
 )"
 assert_contains "$ps1_out" 'CLEAN_PS1=╭─\u@\h \w (feat/amend-push)\n╰─\$ ' "PS1 includes user@host, cwd, and clean git branch"
 assert_contains "$ps1_out" 'DIRTY_ERR_PS1=╭─\u@\h \w (feat/amend-push*)\n╰─[42]\$ ' "PS1 marks dirty branch with * and shows non-zero exit status"
+
+# 19. Test lhelp (direct lookup, project categories like twitter.bashrc, mock fzf navigation + back, missing fzf, reload idempotency)
+lhelp_proj_dir="${TMP_DIR}/lhelp_projects"
+lhelp_xdg="${TMP_DIR}/lhelp_xdg/lazy-bashrc"
+mkdir -p "$lhelp_proj_dir" "$lhelp_xdg"
+printf 'LAZY_PROJECTS_DIR=%q\nLAZY_COLOR=never\n' "$lhelp_proj_dir" > "${lhelp_xdg}/config.env"
+
+cat > "${lhelp_proj_dir}/twitter.bashrc" <<'EOF'
+lazy_alias tws echo tweet-short
+
+# Post a status update to Twitter.
+# Usage: tw_post <text>
+tw_post() {
+    lazy_run echo "tweet:$*"
+}
+EOF
+
+# 19a. Direct lookup works without fzf and includes builtin + project commands
+lhelp_direct_out="$(
+    PATH="${TMP_DIR}/no_fzf_bin" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
+        source '${REPO_DIR}/init.sh'
+        echo '===GCO==='
+        lhelp gco
+        echo '===GCOB==='
+        lhelp gcob
+        echo '===TW_POST==='
+        lhelp tw_post
+        echo '===AM_ROOT==='
+        lhelp am_root
+        echo '===RELOAD==='
+        source '${REPO_DIR}/init.sh'
+        lhelp tw_post >/dev/null && echo 'RELOAD_OK'
+    " 2>/dev/null
+)"
+assert_contains "$lhelp_direct_out" "╭─ gco  (git commands)" "lhelp gco shows git commands category"
+assert_contains "$lhelp_direct_out" "Expands to: git checkout" "lhelp gco shows alias expansion"
+assert_contains "$lhelp_direct_out" "Create and check out a new branch; prompts if no name is given." "lhelp gcob extracts comment docs"
+assert_contains "$lhelp_direct_out" "╭─ tw_post  (twitter.bashrc commands)" "lhelp discovers twitter.bashrc commands category"
+assert_contains "$lhelp_direct_out" "Post a status update to Twitter." "lhelp extracts multi-line docs from project bashrc"
+assert_contains "$lhelp_direct_out" "Usage: tw_post <text>" "lhelp preserves second doc line from project bashrc"
+assert_contains "$lhelp_direct_out" "╭─ am_root  (system commands)" "lhelp discovers unregistered public functions like am_root"
+assert_contains "$lhelp_direct_out" "RELOAD_OK" "lhelp metadata stays intact after re-sourcing init.sh"
+
+lhelp_err="$(
+    PATH="${TMP_DIR}/no_fzf_bin" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
+        source '${REPO_DIR}/init.sh'
+        lhelp nonexistent_cmd 2>&1 || true
+        lhelp 2>&1 || true
+    "
+)"
+assert_contains "$lhelp_err" "lhelp: unknown command or category: nonexistent_cmd" "lhelp reports unknown command clearly"
+assert_contains "$lhelp_err" "lhelp: fzf is required for interactive navigation" "lhelp reports missing fzf in interactive mode"
+
+# 19b. Interactive lhelp flow via mock fzf: Category -> Commands -> __BACK__ -> Category -> Command docs
+lhelp_fzf_bin="${TMP_DIR}/lhelp_fzf_bin"
+lhelp_fzf_state="${TMP_DIR}/lhelp_fzf_step"
+printf '0\n' > "$lhelp_fzf_state"
+mkdir -p "$lhelp_fzf_bin"
+cat > "${lhelp_fzf_bin}/fzf" <<EOF
+#!/usr/bin/env bash
+step=\$(cat "${lhelp_fzf_state}")
+echo \$(( step + 1 )) > "${lhelp_fzf_state}"
+cat > "${TMP_DIR}/fzf_input_\${step}.txt"
+case "\$step" in
+    0) grep -m1 'git commands' "${TMP_DIR}/fzf_input_\${step}.txt" ;;
+    1) echo '__BACK__' ;;
+    2) grep -m1 'twitter.bashrc commands' "${TMP_DIR}/fzf_input_\${step}.txt" ;;
+    3) grep -m1 '^tw_post' "${TMP_DIR}/fzf_input_\${step}.txt" ;;
+    *) exit 130 ;;
+esac
+EOF
+chmod +x "${lhelp_fzf_bin}/fzf"
+
+lhelp_nav_out="$(
+    PATH="${lhelp_fzf_bin}:${PATH}" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
+        source '${REPO_DIR}/init.sh'
+        lhelp
+    " 2>/dev/null
+)"
+assert_contains "$(cat "${TMP_DIR}/fzf_input_0.txt")" "navigation commands" "lhelp category menu lists navigation commands"
+assert_contains "$(cat "${TMP_DIR}/fzf_input_0.txt")" "git commands" "lhelp category menu lists git commands"
+assert_contains "$(cat "${TMP_DIR}/fzf_input_0.txt")" "twitter.bashrc commands" "lhelp category menu lists twitter.bashrc commands"
+assert_contains "$(cat "${TMP_DIR}/fzf_input_1.txt")" $'gco\t' "opening git commands lists gco"
+assert_contains "$(cat "${TMP_DIR}/fzf_input_2.txt")" "twitter.bashrc commands" "__BACK__ returns from git commands to categories"
+assert_contains "$lhelp_nav_out" "╭─ tw_post  (twitter.bashrc commands)" "selecting tw_post opens its documentation card"
+assert_contains "$lhelp_nav_out" "Post a status update to Twitter." "opened doc card displays tw_post docs"
+
+# 19c. Real fzf PTY check when fzf & python3 are available: Enter category -> Backspace returns -> Esc exits 0
+if command -v fzf >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    lhelp_pty_out="$(
+        timeout 6 python3 -c "
+import pty, os, time, select, struct, fcntl, termios
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ['XDG_CONFIG_HOME'] = '${TMP_DIR}/lhelp_xdg'
+    os.execvp('bash', ['bash', '-c', 'source \"${REPO_DIR}/init.sh\"; lhelp; echo PTY_LHELP_RC=\$?'])
+else:
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
+    def wait_for(needle, t=2.0):
+        end = time.time() + t
+        buf = b''
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.1)
+            if r:
+                try:
+                    d = os.read(fd, 4096)
+                    if not d: break
+                    if b'\\x1b[6n' in d: os.write(fd, b'\\x1b[1;1R')
+                    buf += d
+                    if needle in buf: return buf
+                except OSError:
+                    break
+        return buf
+    b1 = wait_for(b'Select a category')
+    os.write(fd, b'git\\r')
+    b2 = wait_for(b'git commands')
+    os.write(fd, b'\\x7f')
+    b3 = wait_for(b'Select a category')
+    os.write(fd, b'\\x1b')
+    b4 = wait_for(b'PTY_LHELP_RC=')
+    os.close(fd)
+    os.waitpid(pid, 0)
+    print('PTY_OPEN_CAT=', b'git commands' in b2)
+    print('PTY_BACKSPACE=', b'Select a category' in b3)
+    print('PTY_EXIT=', b'PTY_LHELP_RC=0' in b4)
+" 2>/dev/null || true
+    )"
+    assert_contains "$lhelp_pty_out" "PTY_OPEN_CAT= True" "real fzf PTY opens git commands category"
+    assert_contains "$lhelp_pty_out" "PTY_BACKSPACE= True" "real fzf PTY Backspace on empty query returns to categories"
+    assert_contains "$lhelp_pty_out" "PTY_EXIT= True" "real fzf PTY Esc exits lhelp cleanly"
+fi
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
