@@ -2,7 +2,6 @@
 
 lazy_alias gco git checkout
 lazy_alias gs git status
-lazy_alias gcom gco main
 lazy_alias gcod gco develop
 lazy_alias gd git diff
 lazy_alias gds gd --staged
@@ -11,11 +10,20 @@ lazy_alias gpl git pull
 lazy_alias gcmm git commit --amend
 lazy_alias gcp git cherry-pick
 lazy_alias grbs git rebase -i
-lazy_alias grbsm grbs main
 lazy_alias grbsd grbs develop
 lazy_alias gth command gh
 lazy_alias gh git stash
 lazy_alias ghp gh pop
+
+# Check out or rebase onto the configured main branch (LAZY_MAIN_BRANCH, default: main).
+unalias gcom grbsm 2>/dev/null || true
+gcom() {
+    lazy_run gco "${LAZY_MAIN_BRANCH:-main}" "$@"
+}
+grbsm() {
+    lazy_run grbs "${LAZY_MAIN_BRANCH:-main}" "$@"
+}
+lazy_register gcom grbsm
 
 # Create and check out a new branch; prompts if no name is given.
 gcob() {

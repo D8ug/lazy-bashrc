@@ -30,6 +30,7 @@ fi
 if [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/lazy-bashrc/config.env" ]]; then
     source "${XDG_CONFIG_HOME:-$HOME/.config}/lazy-bashrc/config.env"
 fi
+export LAZY_MAIN_BRANCH="${LAZY_MAIN_BRANCH:-main}"
 
 # Load core runtime.
 # shellcheck source=lib/core.sh
