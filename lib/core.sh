@@ -6,6 +6,11 @@
 
 # Reset registry on source so reloading ~/.bashrc stays clean and idempotent.
 declare -gA _LAZY_FUNCTIONS=()
+declare -gA _LAZY_CMD_CATEGORY=()
+declare -gA _LAZY_CMD_SOURCE=()
+declare -gA _LAZY_CMD_EXPANSION=()
+declare -gA _LAZY_CMD_DOC=()
+declare -ga _LAZY_CATEGORIES=()
 : "${_LAZY_DEPTH:=0}"
 : "${LAZY_DRY_RUN:=0}"
 
@@ -69,6 +74,9 @@ log_color() {
 for _lazy_color_name in "${!_LAZY_COLORS[@]}"; do
     unalias "log_${_lazy_color_name}" 2>/dev/null || true
     eval "log_${_lazy_color_name}() { log_color ${_lazy_color_name} \"\$*\"; }"
+    _LAZY_CMD_CATEGORY["log_${_lazy_color_name}"]="core commands"
+    _LAZY_CMD_SOURCE["log_${_lazy_color_name}"]="${BASH_SOURCE[0]}"
+    _LAZY_CMD_DOC["log_${_lazy_color_name}"]="Print a message to stderr in ${_lazy_color_name} (shorthand for log_color ${_lazy_color_name})."
 done
 unset _lazy_color_name
 
@@ -107,6 +115,33 @@ _lazy_print_cmd() {
     log_color "${LAZY_COLOR_CODE:-blue}" "$line"
 }
 
+# Record source file and category metadata for a command.
+_lazy_record_cmd_meta() {
+    local fn="$1"
+    local src="${2:-${_LAZY_CURRENT_SOURCE:-}}"
+    local cat="${3:-${_LAZY_CURRENT_CATEGORY:-}}"
+    [[ -n "$src" && -z "${_LAZY_CMD_SOURCE[$fn]:-}" ]] && _LAZY_CMD_SOURCE["$fn"]="$src"
+    if [[ -n "$cat" && -z "${_LAZY_CMD_CATEGORY[$fn]:-}" ]]; then
+        _LAZY_CMD_CATEGORY["$fn"]="$cat"
+        local existing found=0
+        for existing in "${_LAZY_CATEGORIES[@]}"; do
+            [[ "$existing" == "$cat" ]] && { found=1; break; }
+        done
+        (( found )) || _LAZY_CATEGORIES+=("$cat")
+    fi
+}
+
+# Attach or override documentation text for a command (used by lhelp).
+lazy_doc() {
+    if [[ $# -lt 2 ]]; then
+        printf 'Usage: lazy_doc <command> <doc...>\n' >&2
+        return 2
+    fi
+    local cmd="$1"
+    shift
+    _LAZY_CMD_DOC["$cmd"]="$*"
+}
+
 # Register one or more custom functions so `lazy_run` and `dr` trace into them.
 lazy_register() {
     local fn
@@ -116,6 +151,7 @@ lazy_register() {
             return 1
         fi
         _LAZY_FUNCTIONS["$fn"]=1
+        _lazy_record_cmd_meta "$fn"
     done
 }
 
@@ -176,6 +212,7 @@ lazy_alias() {
     # Remove any pre-existing shell alias so Bash parses the function definition cleanly.
     unalias "$name" 2>/dev/null || true
     eval "${name}() { lazy_run ${quoted_cmd}\"\$@\"; }"
+    _LAZY_CMD_EXPANSION["$name"]="$(_lazy_format_cmd "${base_cmd[@]}")"
     lazy_register "$name"
 }
 
@@ -258,3 +295,9 @@ lazy_prompt() {
     [[ -n "$val" ]] || return 1
     _LAZY_PROMPT_VAL="$val"
 }
+
+# Register core runtime commands in lhelp metadata.
+for _lazy_core_fn in log_color lazy_register lazy_run lazy_alias lazy_doc dr validate lazy_prompt; do
+    _lazy_record_cmd_meta "$_lazy_core_fn" "${BASH_SOURCE[0]}" "core commands"
+done
+unset _lazy_core_fn
