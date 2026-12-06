@@ -92,6 +92,8 @@ out="$(
         declare -F gco >/dev/null && echo 'GCO_FN_OK'
         declare -F dr  >/dev/null && echo 'DR_FN_OK'
         echo \"WORK=\${LAZY_WORK_DIR}\"
+        echo \"MAIN_BRANCH=\${LAZY_MAIN_BRANCH}\"
+        bash -c 'echo \"EXPORTED_MAIN_BRANCH=\${LAZY_MAIN_BRANCH}\"'
     "
 )"
 assert_contains "$out" "NULLGLOB_OK" "nullglob restored after init.sh"
@@ -99,6 +101,8 @@ assert_contains "$out" "SAI_FN_OK" "sai function defined"
 assert_contains "$out" "GCO_FN_OK" "gco function defined"
 assert_contains "$out" "DR_FN_OK" "dr function defined"
 assert_contains "$out" "WORK=/opt/git" "LAZY_WORK_DIR default loaded"
+assert_contains "$out" "MAIN_BRANCH=main" "LAZY_MAIN_BRANCH default loaded"
+assert_contains "$out" "EXPORTED_MAIN_BRANCH=main" "LAZY_MAIN_BRANCH is exported to subshells"
 
 # 3. Test live execution of sai & gco: stdout vs stderr trace & mock execution
 : > "$MOCK_LOG"
@@ -573,6 +577,50 @@ assert_eq "" "$(printf '%s\n' "$live_stash_gth_out" | sed -n 's/^STATUS_AFTER_GH
 assert_contains "$live_stash_gth_out" "STATUS_AFTER_GHP= M app.txt," "ghp pops stashed changes back into working tree"
 assert_contains "$live_stash_gth_out" "MOCK_GH_OUT:pr list --state open" "gth runs external gh CLI bypassing gh stash function"
 assert_eq "gh pr list --state open" "$(cat "$MOCK_LOG")" "only gth invokes external gh binary"
+
+# 9g. Test LAZY_MAIN_BRANCH configuration (e.g. master) via config.env for gcom and grbsm
+master_repo="${TMP_DIR}/master_repo"
+master_xdg="${TMP_DIR}/master_xdg/lazy-bashrc"
+mkdir -p "$master_xdg"
+printf 'LAZY_MAIN_BRANCH="master"\nLAZY_COLOR=never\n' > "${master_xdg}/config.env"
+
+git init -b master "$master_repo" >/dev/null 2>&1
+git -C "$master_repo" config user.name "Test User"
+git -C "$master_repo" config user.email "test@example.com"
+printf 'base\n' > "${master_repo}/base.txt"
+git -C "$master_repo" add base.txt
+git -C "$master_repo" commit -m "base" >/dev/null 2>&1
+master_base_sha="$(git -C "$master_repo" rev-parse HEAD)"
+
+printf 'master1\n' > "${master_repo}/master.txt"
+git -C "$master_repo" add master.txt
+git -C "$master_repo" commit -m "master commit" >/dev/null 2>&1
+
+git -C "$master_repo" checkout -b feat/master-test "$master_base_sha" >/dev/null 2>&1
+printf 'feat1\n' > "${master_repo}/feat.txt"
+git -C "$master_repo" add feat.txt
+git -C "$master_repo" commit -m "feature commit" >/dev/null 2>&1
+
+master_dr_err="${TMP_DIR}/master_dr_err.txt"
+master_out="$(
+    GIT_SEQUENCE_EDITOR="${TMP_DIR}/seq_editor.sh" bash -c "
+        cd '${master_repo}'
+        XDG_CONFIG_HOME='${TMP_DIR}/master_xdg' source '${REPO_DIR}/init.sh'
+        bash -c 'echo \"SUBSHELL_MAIN=\${LAZY_MAIN_BRANCH}\"'
+        dr gcom
+        dr grbsm
+        grbsm >/dev/null 2>&1
+        git merge-base --is-ancestor master HEAD && echo 'REBASED_MASTER=yes'
+        gcom >/dev/null 2>&1
+        echo \"AFTER_GCOM_MASTER=\$(git branch --show-current)\"
+    " 2>"$master_dr_err"
+)"
+master_dr_content="$(cat "$master_dr_err")"
+assert_contains "$master_out" "SUBSHELL_MAIN=master" "configured LAZY_MAIN_BRANCH=master is exported to subshells"
+assert_contains "$master_dr_content" $'gco master\n  git checkout master' "dr gcom uses configured LAZY_MAIN_BRANCH=master"
+assert_contains "$master_dr_content" $'grbs master\n  git rebase -i master' "dr grbsm uses configured LAZY_MAIN_BRANCH=master"
+assert_contains "$master_out" "REBASED_MASTER=yes" "grbsm rebases onto configured master branch"
+assert_contains "$master_out" "AFTER_GCOM_MASTER=master" "gcom checks out configured master branch"
 
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"

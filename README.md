@@ -7,7 +7,7 @@ A modular, composable Bash alias and function framework with blue execution trac
 - **Composable aliases & functions**: Aliases created with `lazy_alias` are backed by Bash functions, so functions can call aliases and other functions seamlessly while preserving `cd` and environment changes in the current shell.
 - **Blue command tracing (`stderr`)**: Every command and registered function call prints to `stderr` in blue before running, with indentation for nested calls.
 - **Dry-run mode (`dr <command>`)**: Prints the full nested command trace without executing underlying system or builtin commands.
-- **Environment config (`config.env`)**: Keeps machine-specific paths and display settings (such as `LAZY_WORK_DIR`) out of version control.
+- **Environment config (`config.env`)**: Keeps machine-specific paths and display settings (such as `LAZY_WORK_DIR` and `LAZY_MAIN_BRANCH`) out of version control.
 - **User + Root (`sudo su`) support**: `install.sh` hooks `init.sh` into both `~/.bashrc` and `/root/.bashrc`.
 
 ## Project Layout
@@ -63,7 +63,7 @@ refresh
 | `saui <pkg...>` | `sudo apt remove -y <pkg...>` |
 | `gs` | `git status` |
 | `gco <args...>` | `git checkout <args...>` |
-| `gcom` | `gco main` (`git checkout main`) |
+| `gcom` | `gco "${LAZY_MAIN_BRANCH:-main}"` (`git checkout main` by default, or `master` etc. via `config.env`) |
 | `gcod` | `gco develop` (`git checkout develop`) |
 | `fgco [query]` | Fuzzy branch checkout using `fzf` |
 | `gcob [branch]` | `gco -b <branch>` (prompts `branch name> ` if omitted) |
@@ -74,7 +74,7 @@ refresh
 | `gcmm [args...]` | `git commit --amend [args...]` |
 | `gcp <args...>` | `git cherry-pick <args...>` |
 | `grbs <args...>` | `git rebase -i <args...>` |
-| `grbsm [args...]` | `grbs main [args...]` (`git rebase -i main [args...]`) |
+| `grbsm [args...]` | `grbs "${LAZY_MAIN_BRANCH:-main}" [args...]` (`git rebase -i main [args...]` by default) |
 | `grbsd [args...]` | `grbs develop [args...]` (`git rebase -i develop [args...]`) |
 | `gh [args...]` | `git stash [args...]` |
 | `ghp [args...]` | `gh pop [args...]` (`git stash pop [args...]`) |
