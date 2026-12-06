@@ -25,15 +25,30 @@ grbsm() {
 }
 lazy_register gcom grbsm
 
+# Read a trimmed non-empty value from arguments or prompt interactively.
+_lazy_read_or_arg() {
+    local prompt="$1"
+    shift
+    local val="$*"
+    if [[ -z "$val" ]]; then
+        read -r -p "$prompt" val || return 1
+    fi
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    [[ -n "$val" ]] || return 1
+    _LAZY_PROMPT_VAL="$val"
+}
+
 # Create and check out a new branch; prompts if no name is given.
 gcob() {
-    local branch="$*"
-    [[ -z "$branch" ]] && read -r -p "branch name> " branch
-    branch="${branch#"${branch%%[![:space:]]*}"}"
-    branch="${branch%"${branch##*[![:space:]]}"}"
-    [[ -n "$branch" ]] && lazy_run gco -b "$branch"
+    _lazy_read_or_arg "branch name> " "$@" && lazy_run gco -b "$_LAZY_PROMPT_VAL"
 }
-lazy_register gcob
+
+# Commit staged changes with an optional message; prompts if no message is given.
+gcm() {
+    _lazy_read_or_arg "message> " "$@" && lazy_run git commit -m "$_LAZY_PROMPT_VAL"
+}
+lazy_register gcob gcm
 
 # Fuzzy branch checkout using fzf.
 fgco() {
