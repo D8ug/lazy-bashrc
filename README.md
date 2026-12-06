@@ -66,12 +66,12 @@ refresh
 | `gcom` | `gco "${LAZY_MAIN_BRANCH:-main}"` (`git checkout main` by default, or `master` etc. via `config.env`) |
 | `gcod` | `gco develop` (`git checkout develop`) |
 | `fgco [query]` | Fuzzy branch checkout using `fzf` |
-| `gcob [branch]` | `gco -b <branch>` (prompts `branch name> ` if omitted) |
+| `gcob [branch]` | `gco -b <branch>` (prompts for branch name if omitted) |
 | `gd [args...]` | `git diff [args...]` |
 | `gds [args...]` | `gd --staged [args...]` (`git diff --staged [args...]`) |
 | `gl [args...]` | `git log --oneline --graph --decorate [args...]` |
 | `gpl [args...]` | `git pull [args...]` |
-| `gcm [message]` | `git commit -m "<message>"` (prompts `message> ` if omitted) |
+| `gcm [message]` | `git commit -m "<message>"` (prompts for commit message if omitted) |
 | `gcmm [args...]` | `git commit --amend [args...]` |
 | `gcp <args...>` | `git cherry-pick <args...>` |
 | `grbs <args...>` | `git rebase -i <args...>` |
@@ -107,6 +107,7 @@ refresh
 | `log_color <color> <msg>` | Prints `<msg>` to `stderr` using a named color (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`) or ANSI code |
 | `log_red` / `log_blue` / ... | Shorthand wrappers (`log_red`, `log_green`, `log_yellow`, `log_blue`, `log_magenta`, `log_cyan`, `log_gray`) |
 | `validate [question]` | Prompts `are you sure? <question>? [y/n]` on `stderr`; returns 0 on `y`/`yes` |
+| `lazy_prompt <label> [args...]` | Uses `[args...]` or shows a styled `╭─ <label>` / `╰─› ` prompt on `stderr` and stores trimmed input in `_LAZY_PROMPT_VAL` |
 | `Ctrl+R` | Fuzzy-search shell command history using `fzf` |
 | `PS1` prompt | Displays `user@host`, `cwd`, `(git-branch*)`, and non-zero exit codes |
 | `dr <cmd> [args...]` | Dry-run: prints what `<cmd>` will run without executing |

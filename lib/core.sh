@@ -223,3 +223,38 @@ validate() {
         *) return 1 ;;
     esac
 }
+
+# Read a trimmed non-empty input line (from args if given, else with a styled prompt).
+# Usage: lazy_prompt <label> [args...]  -> stores result in _LAZY_PROMPT_VAL
+lazy_prompt() {
+    local label="$1"
+    shift
+    local val="$*"
+
+    if [[ -z "$val" ]]; then
+        local c_frame="" c_label="" c_arrow="" c_reset=""
+        if _lazy_use_color; then
+            c_frame="$LAZY_COLOR_GRAY"
+            c_label="$LAZY_COLOR_CYAN"
+            c_arrow="$LAZY_COLOR_MAGENTA"
+            c_reset="$LAZY_COLOR_RESET"
+        fi
+
+        printf '%s╭─ %s%s%s\n' "$c_frame" "$c_label" "$label" "$c_reset" >&2
+        if [[ -t 0 ]]; then
+            local p_arrow="╰─› "
+            if [[ -n "$c_frame" ]]; then
+                p_arrow=$'\001'"${c_frame}"$'\002╰─\001'"${c_arrow}"$'\002› \001'"${c_reset}"$'\002'
+            fi
+            read -r -e -p "$p_arrow" val || return 1
+        else
+            printf '%s╰─%s› %s' "$c_frame" "$c_arrow" "$c_reset" >&2
+            read -r val || return 1
+        fi
+    fi
+
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    [[ -n "$val" ]] || return 1
+    _LAZY_PROMPT_VAL="$val"
+}

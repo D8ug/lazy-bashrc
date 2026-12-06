@@ -829,6 +829,37 @@ val_out="$(
 assert_eq $'YES1\nYES2\nNO3\nNO4' "$val_out" "validate returns 0 for y/YES and 1 for n/empty"
 assert_eq "are you sure? delete temp files? [y/n] are you sure? drop table? [y/n] are you sure? force push? [y/n] are you sure? [y/n] " "$(cat "$val_err")" "validate formats prompt cleanly on stderr"
 
+# 15b. Test lazy_prompt styled prompt helper (plain, ANSI colored, NO_COLOR, args, blank rejection)
+prompt_plain_err="${TMP_DIR}/prompt_plain_err.txt"
+prompt_plain_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        lazy_prompt 'commit message' <<< '  hello world  ' && echo \"P1=\$_LAZY_PROMPT_VAL\"
+        lazy_prompt 'commit message' inline msg && echo \"P2=\$_LAZY_PROMPT_VAL\"
+        lazy_prompt 'commit message' <<< '   ' && echo 'P3=ok' || echo 'P3=rejected'
+    " 2>"$prompt_plain_err"
+)"
+assert_eq $'P1=hello world\nP2=inline msg\nP3=rejected' "$prompt_plain_out" "lazy_prompt trims input, accepts inline args, and rejects blank input"
+assert_eq $'╭─ commit message\n╰─› ╭─ commit message\n╰─› ' "$(cat "$prompt_plain_err")" "lazy_prompt formats clean ╭─/╰─› prompt when LAZY_COLOR=never"
+
+prompt_color_err="${TMP_DIR}/prompt_color_err.txt"
+bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=always
+    lazy_prompt 'commit message' <<< 'colored' >/dev/null
+" 2>"$prompt_color_err"
+assert_eq $'\033[0;90m╭─ \033[1;36mcommit message\033[0m\n\033[0;90m╰─\033[1;35m› \033[0m' "$(cat "$prompt_color_err")" "lazy_prompt emits styled ANSI colors when LAZY_COLOR=always"
+
+prompt_nocolor_err="${TMP_DIR}/prompt_nocolor_err.txt"
+bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=always
+    NO_COLOR=1
+    lazy_prompt 'branch name' <<< 'topic' >/dev/null
+" 2>"$prompt_nocolor_err"
+assert_eq $'╭─ branch name\n╰─› ' "$(cat "$prompt_nocolor_err")" "lazy_prompt strips ANSI colors when NO_COLOR=1"
+
 # 16. Test mcdir, cd_and_ls/cnl, fuzzy_cd/fcd, fuzzy_cp/fcp, am_root, own/ownr, plz, compc*/runc*/vimc
 nav2_dir="${TMP_DIR}/nav2"
 mkdir -p "${nav2_dir}/alpha/sub" "${nav2_dir}/beta"
