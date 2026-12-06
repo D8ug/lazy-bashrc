@@ -71,6 +71,7 @@ refresh
 | `gds [args...]` | `gd --staged [args...]` (`git diff --staged [args...]`) |
 | `gl [args...]` | `git log --oneline --graph --decorate [args...]` |
 | `gpl [args...]` | `git pull [args...]` |
+| `gcm [message]` | `git commit -m "<message>"` (prompts `message> ` if omitted) |
 | `gcmm [args...]` | `git commit --amend [args...]` |
 | `gcp <args...>` | `git cherry-pick <args...>` |
 | `grbs <args...>` | `git rebase -i <args...>` |
