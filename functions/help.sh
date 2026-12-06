@@ -36,6 +36,7 @@ _lazy_help_load_file_docs() {
                 }
                 buf = ""
             }
+            FNR == 1 { buf = "" }
             /^[[:space:]]*$/ { buf = ""; next }
             /^[[:space:]]*#/ {
                 line = $0
