@@ -255,6 +255,21 @@ chmod +x "${TMP_DIR}/apt_bin/sudo" "${TMP_DIR}/apt_bin/apt-get"
 PATH="${TMP_DIR}/apt_bin:${TMP_DIR}/no_fzf_bin" "${inst_repo}/install.sh" --user-bashrc "$user_rc" --root-bashrc "$root_rc" >/dev/null
 assert_eq $'apt-get update\napt-get install -y fzf' "$(cat "$apt_log")" "install.sh installs fzf when missing"
 
+# 7d. Test all tracked .sh files are executable and install.sh restores +x on stripped files
+non_exec_repo_sh="$(git -C "${REPO_DIR}" ls-files -s -- '*.sh' | awk '$1 != "100755" { print $4 }')"
+assert_eq "" "$non_exec_repo_sh" "all tracked .sh files in repo have git mode 100755"
+
+chmod -x "${inst_repo}/install.sh" "${inst_repo}/init.sh" "${inst_repo}/lib/core.sh" "${inst_repo}/aliases/git.sh"
+perm_out="$(
+    PATH="${TMP_DIR}/fzf_bin:${PATH}" bash -c "
+        shopt -u nullglob
+        source '${inst_repo}/install.sh' --user-bashrc '${user_rc}' --root-bashrc '${root_rc}' >/dev/null
+        shopt -q nullglob && echo 'PERM_NULLGLOB_LEAK' || echo 'PERM_NULLGLOB_OK'
+    "
+)"
+assert_contains "$perm_out" "PERM_NULLGLOB_OK" "install.sh permission fix restores nullglob"
+assert_eq "yes" "$([[ -x "${inst_repo}/install.sh" && -x "${inst_repo}/init.sh" && -x "${inst_repo}/lib/core.sh" && -x "${inst_repo}/aliases/git.sh" ]] && echo yes || echo no)" "install.sh ensures +x on repo .sh files"
+
 # 8. Test external symlinked project bashrc loading (e.g. snake.bashrc) + broken symlink handling
 proj_ext="${TMP_DIR}/external_snake"
 proj_links="${TMP_DIR}/proj_links"
@@ -721,6 +736,7 @@ git -C "$refresh_other" add aliases/git.sh
 git -C "$refresh_other" commit -m "add test_refresh_fn_alias" >/dev/null 2>&1
 git -C "$refresh_other" push origin main >/dev/null 2>&1
 git -C "$refresh_repo" checkout -b feat/another-topic >/dev/null 2>&1
+chmod -x "${refresh_repo}/refresh.sh"
 
 refresh_fn_out="$(
     bash --norc -i -c "
@@ -733,6 +749,7 @@ refresh_fn_out="$(
 )"
 assert_contains "$refresh_fn_out" "FN_BRANCH=main" "refresh function updates repo to main"
 assert_contains "$refresh_fn_out" "FN_NEW_ALIAS_LOADED" "refresh function sources rc and loads new commands"
+assert_eq "yes" "$([[ -x "${refresh_repo}/refresh.sh" ]] && echo yes || echo no)" "refresh restores +x on refresh.sh when missing"
 
 # 11. Test c / cc / ccc / cccc directory-up shortcuts (dr + live PWD changes)
 deep_dir="${TMP_DIR}/1/2/3/4/5/6/7"
