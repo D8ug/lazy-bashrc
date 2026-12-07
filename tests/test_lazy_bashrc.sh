@@ -270,6 +270,30 @@ perm_out="$(
 assert_contains "$perm_out" "PERM_NULLGLOB_OK" "install.sh permission fix restores nullglob"
 assert_eq "yes" "$([[ -x "${inst_repo}/install.sh" && -x "${inst_repo}/init.sh" && -x "${inst_repo}/lib/core.sh" && -x "${inst_repo}/aliases/git.sh" ]] && echo yes || echo no)" "install.sh ensures +x on repo .sh files"
 
+chmod -x "${inst_repo}/aliases/git.sh"
+mkdir -p "${TMP_DIR}/perm_mock_bin"
+perm_sudo_log="${TMP_DIR}/perm_sudo.log"
+: > "$perm_sudo_log"
+cat > "${TMP_DIR}/perm_mock_bin/chmod" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+cat > "${TMP_DIR}/perm_mock_bin/sudo" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${perm_sudo_log}"
+EOF
+chmod +x "${TMP_DIR}/perm_mock_bin/chmod" "${TMP_DIR}/perm_mock_bin/sudo"
+perm_keep_out="$(
+    PATH="${TMP_DIR}/perm_mock_bin:${TMP_DIR}/fzf_bin:${PATH}" bash -c "
+        shopt -s nullglob
+        source '${inst_repo}/install.sh' --user-bashrc '${user_rc}' --root-bashrc '${root_rc}' >/dev/null
+        shopt -q nullglob && echo 'PERM_NULLGLOB_KEPT' || echo 'PERM_NULLGLOB_LOST'
+    "
+)"
+assert_contains "$perm_keep_out" "PERM_NULLGLOB_KEPT" "install.sh permission fix preserves pre-enabled nullglob"
+assert_contains "$(cat "$perm_sudo_log")" "chmod +x ${inst_repo}/aliases/git.sh" "install.sh falls back to sudo chmod +x when direct chmod fails"
+chmod +x "${inst_repo}/aliases/git.sh"
+
 # 8. Test external symlinked project bashrc loading (e.g. snake.bashrc) + broken symlink handling
 proj_ext="${TMP_DIR}/external_snake"
 proj_links="${TMP_DIR}/proj_links"
@@ -738,10 +762,39 @@ git -C "$refresh_other" push origin main >/dev/null 2>&1
 git -C "$refresh_repo" checkout -b feat/another-topic >/dev/null 2>&1
 chmod -x "${refresh_repo}/refresh.sh"
 
+refresh_dr_err="${TMP_DIR}/refresh_dr_err.txt"
+bash --norc -i -c "
+    source '${refresh_repo}/init.sh'
+    LAZY_COLOR=never
+    dr refresh '${refresh_rc}'
+" >/dev/null 2>"$refresh_dr_err"
+assert_eq "no" "$([[ -x "${refresh_repo}/refresh.sh" ]] && echo yes || echo no)" "dr refresh does not mutate permissions on refresh.sh"
+assert_contains "$(cat "$refresh_dr_err")" "chmod +x ${refresh_repo}/refresh.sh" "dr refresh traces chmod +x when refresh.sh is not executable"
+assert_contains "$(cat "$refresh_dr_err")" "bash ${refresh_repo}/refresh.sh --quiet" "dr refresh traces bash fallback when refresh.sh is not executable"
+
+# Verify live refresh still succeeds via bash fallback even when chmod fails
+mkdir -p "${TMP_DIR}/no_chmod_bin"
+printf '#!/usr/bin/env bash\nexit 1\n' > "${TMP_DIR}/no_chmod_bin/chmod"
+chmod +x "${TMP_DIR}/no_chmod_bin/chmod"
+refresh_fallback_err="${TMP_DIR}/refresh_fallback_err.txt"
+refresh_fallback_out="$(
+    PATH="${TMP_DIR}/no_chmod_bin:${PATH}" bash --norc -i -c "
+        source '${refresh_repo}/init.sh'
+        LAZY_COLOR=never
+        refresh '${refresh_rc}'
+        echo \"FALLBACK_BRANCH=\$(git -C '${refresh_repo}' branch --show-current)\"
+        declare -F test_refresh_fn_alias >/dev/null && echo 'FALLBACK_ALIAS_LOADED'
+    " 2>"$refresh_fallback_err"
+)"
+assert_contains "$refresh_fallback_out" "FALLBACK_BRANCH=main" "refresh updates repo via bash fallback when chmod fails"
+assert_contains "$refresh_fallback_out" "FALLBACK_ALIAS_LOADED" "refresh reloads aliases via bash fallback when chmod fails"
+assert_contains "$(cat "$refresh_fallback_err")" "bash ${refresh_repo}/refresh.sh --quiet" "refresh executes bash fallback when refresh.sh cannot be chmodded"
+
+# Now verify live refresh restores +x when chmod succeeds
+git -C "$refresh_repo" checkout -b feat/yet-another-topic >/dev/null 2>&1
 refresh_fn_out="$(
     bash --norc -i -c "
         source '${refresh_repo}/init.sh'
-        dr refresh '${refresh_rc}'
         refresh '${refresh_rc}'
         echo \"FN_BRANCH=\$(git -C '${refresh_repo}' branch --show-current)\"
         declare -F test_refresh_fn_alias >/dev/null && echo 'FN_NEW_ALIAS_LOADED'
