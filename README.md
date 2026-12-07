@@ -63,6 +63,7 @@ refresh
 | `sai <pkg...>` | `sudo apt install -y <pkg...>` |
 | `saui <pkg...>` | `sudo apt remove -y <pkg...>` |
 | `gs` | `git status` |
+| `gb` / `g` | `git branch --show-current` (`g` aliases `gb`) |
 | `gco <args...>` | `git checkout <args...>` |
 | `gcom` | `gco "${LAZY_MAIN_BRANCH:-main}"` (`git checkout main` by default, or `master` etc. via `config.env`) |
 | `gcod` | `gco develop` (`git checkout develop`) |
