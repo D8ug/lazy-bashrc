@@ -1048,36 +1048,51 @@ lhelp_direct_out="$(
     PATH="${TMP_DIR}/no_fzf_bin" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
         source '${REPO_DIR}/init.sh'
         echo '===GCO==='
-        lhelp gco
+        lazy-help gco
+        echo '===LHLP==='
+        lhlp gco
+        echo '===MN==='
+        mn gco
         echo '===GCOB==='
         lhelp gcob
         echo '===TW_POST==='
         lhelp tw_post
         echo '===AM_ROOT==='
         lhelp am_root
+        echo '===CATS==='
+        printf '%s\n' \"\${_LAZY_CATEGORIES[@]}\"
         echo '===RELOAD==='
         source '${REPO_DIR}/init.sh'
-        lhelp tw_post >/dev/null && echo 'RELOAD_OK'
+        mn tw_post >/dev/null && echo 'RELOAD_OK'
     " 2>/dev/null
 )"
-assert_contains "$lhelp_direct_out" "╭─ gco  (git commands)" "lhelp gco shows git commands category"
-assert_contains "$lhelp_direct_out" "Expands to: git checkout" "lhelp gco shows alias expansion"
+assert_contains "$lhelp_direct_out" "╭─ gco  (git commands)" "lazy-help gco shows git commands category"
+assert_contains "$lhelp_direct_out" "Expands to: git checkout" "lazy-help gco shows alias expansion"
+lhlp_part="${lhelp_direct_out#*===LHLP===}"
+lhlp_part="${lhlp_part%%===MN===*}"
+mn_part="${lhelp_direct_out#*===MN===}"
+mn_part="${mn_part%%===GCOB===*}"
+cats_part="${lhelp_direct_out#*===CATS===}"
+cats_part="${cats_part%%===RELOAD===*}"
+assert_contains "$lhlp_part" "╭─ gco  (git commands)" "lhlp alias forwards to lazy-help"
+assert_contains "$mn_part" "╭─ gco  (git commands)" "mn alias forwards to lazy-help"
+assert_not_contains "$cats_part" "help commands" "lazy-help and its aliases stay under core commands"
 assert_contains "$lhelp_direct_out" "Create and check out a new branch; prompts if no name is given." "lhelp gcob extracts comment docs"
 assert_contains "$lhelp_direct_out" "╭─ tw_post  (twitter.bashrc commands)" "lhelp discovers twitter.bashrc commands category"
 assert_contains "$lhelp_direct_out" "Post a status update to Twitter." "lhelp extracts multi-line docs from project bashrc"
 assert_contains "$lhelp_direct_out" "Usage: tw_post <text>" "lhelp preserves second doc line from project bashrc"
 assert_contains "$lhelp_direct_out" "╭─ am_root  (system commands)" "lhelp discovers unregistered public functions like am_root"
-assert_contains "$lhelp_direct_out" "RELOAD_OK" "lhelp metadata stays intact after re-sourcing init.sh"
+assert_contains "$lhelp_direct_out" "RELOAD_OK" "lazy-help metadata stays intact after re-sourcing init.sh"
 
 lhelp_err="$(
     PATH="${TMP_DIR}/no_fzf_bin" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
         source '${REPO_DIR}/init.sh'
-        lhelp nonexistent_cmd 2>&1 || true
-        lhelp 2>&1 || true
+        lazy-help nonexistent_cmd 2>&1 || true
+        mn 2>&1 || true
     "
 )"
-assert_contains "$lhelp_err" "lhelp: unknown command or category: nonexistent_cmd" "lhelp reports unknown command clearly"
-assert_contains "$lhelp_err" "lhelp: fzf is required for interactive navigation" "lhelp reports missing fzf in interactive mode"
+assert_contains "$lhelp_err" "lazy-help: unknown command or category: nonexistent_cmd" "lazy-help reports unknown command clearly"
+assert_contains "$lhelp_err" "lazy-help: fzf is required for interactive navigation" "lazy-help reports missing fzf in interactive mode"
 
 # 19b. Interactive lhelp flow via mock fzf: Category -> Commands -> __BACK__ -> Category -> Command docs
 lhelp_fzf_bin="${TMP_DIR}/lhelp_fzf_bin"
@@ -1193,7 +1208,7 @@ chmod +x "${legacy_fzf_bin}/fzf"
 legacy_nav_out="$(
     PATH="${legacy_fzf_bin}:${PATH}" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
         source '${REPO_DIR}/init.sh'
-        lhelp
+        lazy-help
     " 2>"${TMP_DIR}/legacy_err.txt"
 )"
 assert_eq "" "$(cat "${TMP_DIR}/legacy_err.txt")" "legacy fzf 0.29.0 runs without unsupported option/action errors"

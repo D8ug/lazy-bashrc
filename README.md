@@ -28,7 +28,7 @@ lazy-bashrc/
 │   ├── c_dev.sh         # compc, runc, srunc, compcd, runcd, vimc
 │   ├── examples.sh      # Example composite functions (commented out)
 │   ├── fzf.sh           # Enables fzf Ctrl+R history search in interactive shells
-│   ├── help.sh          # lhelp -> fuzzy fzf command/category browser and direct docs
+│   ├── help.sh          # lazy-help (aliases: lhelp, lhlp, mn) -> fuzzy command/category browser
 │   ├── navigation.sh    # cd-work, cb, c.., b, mcdir, cd_and_ls, cnl, fuzzy_cd, fcd
 │   ├── prompt.sh        # Custom PS1 prompt (user@host, cwd, git branch, exit status)
 │   ├── refresh.sh       # refresh -> runs refresh.sh and sources ~/.bashrc
@@ -110,8 +110,8 @@ refresh
 | `log_red` / `log_blue` / ... | Shorthand wrappers (`log_red`, `log_green`, `log_yellow`, `log_blue`, `log_magenta`, `log_cyan`, `log_gray`) |
 | `validate [question]` | Prompts `are you sure? <question>? [y/n]` on `stderr`; returns 0 on `y`/`yes` |
 | `lazy_prompt <label> [args...]` | Uses `[args...]` or shows a styled `╭─ <label>` / `╰─› ` prompt on `stderr` and stores trimmed input in `_LAZY_PROMPT_VAL` |
-| `lazy_doc <cmd> <doc...>` | Attaches or overrides documentation text shown by `lhelp` for `<cmd>` |
-| `lhelp [cmd \| category]` | Interactive `fzf` browser across command categories (including `projects/*`), with Backspace-to-go-back and direct `lhelp <cmd>` lookup |
+| `lazy_doc <cmd> <doc...>` | Attaches or overrides documentation text shown by `lazy-help` for `<cmd>` |
+| `lazy-help [cmd \| category]` / `lhelp` / `lhlp` / `mn` | Interactive `fzf` browser across command categories (including `projects/*`), with Backspace-to-go-back and direct `<cmd>` lookup |
 | `Ctrl+R` | Fuzzy-search shell command history using `fzf` |
 | `PS1` prompt | Displays `user@host`, `cwd`, `(git-branch*)`, and non-zero exit codes |
 | `dr <cmd> [args...]` | Dry-run: prints what `<cmd>` will run without executing |

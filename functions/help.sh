@@ -1,4 +1,4 @@
-# Interactive fuzzy command browser and direct documentation lookup (`lhelp`).
+# Interactive fuzzy command browser and direct documentation lookup (`lazy-help`).
 
 _lazy_help_use_color() {
     [[ -n "${NO_COLOR:-}" ]] && return 1
@@ -191,7 +191,7 @@ _lazy_help_fzf_ge() {
 
 _lazy_help_browse() {
     command -v fzf >/dev/null 2>&1 || {
-        printf 'lhelp: fzf is required for interactive navigation (install with: sai fzf), or pass a command name: lhelp <command>\n' >&2
+        printf 'lazy-help: fzf is required for interactive navigation (install with: sai fzf), or pass a command name: lazy-help <command>\n' >&2
         return 1
     }
 
@@ -249,7 +249,7 @@ _lazy_help_browse() {
                     --height=70% \
                     --reverse \
                     --border \
-                    --prompt='lhelp › ' \
+                    --prompt='lazy-help › ' \
                     --header='Select a category (Enter: open · Esc/Ctrl-C: quit)' \
                     --preview="cat '${tmp_dir}/cats/'{1}'.txt'" \
                     --preview-window='right:55%:wrap' \
@@ -356,7 +356,7 @@ _lazy_help_browse() {
 }
 
 # Browse lazy-bashrc commands by category with fzf, or show help for a specific command.
-lhelp() {
+lazy-help() {
     if [[ $# -eq 0 ]]; then
         _lazy_help_browse
         return $?
@@ -376,9 +376,16 @@ lhelp() {
         return $?
     fi
 
-    printf 'lhelp: unknown command or category: %s\n' "$target" >&2
+    printf 'lazy-help: unknown command or category: %s\n' "$target" >&2
     return 1
 }
 
-lazy_doc lhelp "Browse lazy-bashrc commands interactively with fzf, or run 'lhelp <cmd>' for direct help."
-_lazy_record_cmd_meta lhelp "${BASH_SOURCE[0]}" "core commands"
+lazy_doc lazy-help "Browse lazy-bashrc commands interactively with fzf, or run 'lazy-help <cmd>' for direct help."
+_lazy_record_cmd_meta lazy-help "${BASH_SOURCE[0]}" "core commands"
+
+for _lazy_help_alias in lhelp lhlp mn; do
+    _lazy_record_cmd_meta "$_lazy_help_alias" "${BASH_SOURCE[0]}" "core commands"
+    lazy_alias "$_lazy_help_alias" lazy-help
+    lazy_doc "$_lazy_help_alias" "Browse lazy-bashrc commands interactively (alias for lazy-help)."
+done
+unset _lazy_help_alias
