@@ -1078,6 +1078,7 @@ printf '0\n' > "$lhelp_fzf_state"
 mkdir -p "$lhelp_fzf_bin"
 cat > "${lhelp_fzf_bin}/fzf" <<EOF
 #!/usr/bin/env bash
+[[ "\${1:-}" == "--version" ]] && { echo "0.67.0 (mock)"; exit 0; }
 step=\$(cat "${lhelp_fzf_state}")
 echo \$(( step + 1 )) > "${lhelp_fzf_state}"
 cat > "${TMP_DIR}/fzf_input_\${step}.txt"
@@ -1132,15 +1133,18 @@ else:
                     break
         return buf
     b1 = wait_for(b'Select a category')
+    time.sleep(0.15)
     os.write(fd, b'git\\r')
-    b2 = wait_for(b'git commands')
+    b2 = wait_for(b'Enter: read docs')
+    time.sleep(0.15)
     os.write(fd, b'\\x7f')
     b3 = wait_for(b'Select a category')
+    time.sleep(0.15)
     os.write(fd, b'\\x1b')
     b4 = wait_for(b'PTY_LHELP_RC=')
     os.close(fd)
     os.waitpid(pid, 0)
-    print('PTY_OPEN_CAT=', b'git commands' in b2)
+    print('PTY_OPEN_CAT=', b'Enter: read docs' in b2)
     print('PTY_BACKSPACE=', b'Select a category' in b3)
     print('PTY_EXIT=', b'PTY_LHELP_RC=0' in b4)
 " 2>/dev/null || true
@@ -1149,6 +1153,44 @@ else:
     assert_contains "$lhelp_pty_out" "PTY_BACKSPACE= True" "real fzf PTY Backspace on empty query returns to categories"
     assert_contains "$lhelp_pty_out" "PTY_EXIT= True" "real fzf PTY Esc exits lhelp cleanly"
 fi
+
+# 19d. Legacy fzf (< 0.45, e.g. 0.29.0 from apt) compatibility: avoids transform/become and uses --expect=esc,left
+legacy_fzf_bin="${TMP_DIR}/legacy_fzf_bin"
+legacy_fzf_state="${TMP_DIR}/legacy_fzf_step"
+legacy_fzf_args="${TMP_DIR}/legacy_fzf_args.log"
+printf '0\n' > "$legacy_fzf_state"
+: > "$legacy_fzf_args"
+mkdir -p "$legacy_fzf_bin"
+cat > "${legacy_fzf_bin}/fzf" <<EOF
+#!/usr/bin/env bash
+[[ "\${1:-}" == "--version" ]] && { echo "0.29.0 (debian)"; exit 0; }
+printf '%s\n' "\$*" >> "${legacy_fzf_args}"
+if [[ "\$*" == *transform* || "\$*" == *become* || "\$*" == *border=rounded* || "\$*" == *layout=reverse* ]]; then
+    printf 'unknown action/option in legacy fzf: %s\n' "\$*" >&2
+    exit 2
+fi
+step=\$(cat "${legacy_fzf_state}")
+echo \$(( step + 1 )) > "${legacy_fzf_state}"
+cat > "${TMP_DIR}/legacy_input_\${step}.txt"
+case "\$step" in
+    0) grep -m1 'git commands' "${TMP_DIR}/legacy_input_\${step}.txt" ;;
+    1) echo 'esc' ;;
+    2) grep -m1 'git commands' "${TMP_DIR}/legacy_input_\${step}.txt" ;;
+    3) printf '\n'; grep -m1 \$'^gco\t' "${TMP_DIR}/legacy_input_\${step}.txt" ;;
+    *) exit 130 ;;
+esac
+EOF
+chmod +x "${legacy_fzf_bin}/fzf"
+
+legacy_nav_out="$(
+    PATH="${legacy_fzf_bin}:${PATH}" XDG_CONFIG_HOME="${TMP_DIR}/lhelp_xdg" bash -c "
+        source '${REPO_DIR}/init.sh'
+        lhelp
+    " 2>"${TMP_DIR}/legacy_err.txt"
+)"
+assert_eq "" "$(cat "${TMP_DIR}/legacy_err.txt")" "legacy fzf 0.29.0 runs without unsupported option/action errors"
+assert_contains "$(cat "$legacy_fzf_args")" "--expect=esc,left" "legacy fzf uses --expect=esc,left for going back"
+assert_contains "$legacy_nav_out" "╭─ gco  (git commands)" "legacy fzf opens selected command docs cleanly"
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

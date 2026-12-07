@@ -178,11 +178,27 @@ _lazy_help_resolve_category() {
     return 1
 }
 
+_lazy_help_fzf_ge() {
+    local req_maj="$1" req_min="$2"
+    local ver
+    ver="$(fzf --version </dev/null 2>/dev/null)" || return 1
+    ver="${ver%% *}"
+    local maj min _rest
+    IFS=. read -r maj min _rest <<< "$ver"
+    [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] || return 1
+    (( maj > req_maj || (maj == req_maj && min >= req_min) ))
+}
+
 _lazy_help_browse() {
     command -v fzf >/dev/null 2>&1 || {
         printf 'lhelp: fzf is required for interactive navigation (install with: sai fzf), or pass a command name: lhelp <command>\n' >&2
         return 1
     }
+
+    local fzf_modern=0
+    _lazy_help_fzf_ge 0 45 && fzf_modern=1
+    local fzf_bspace_eof=0
+    _lazy_help_fzf_ge 0 18 && fzf_bspace_eof=1
 
     local active_cat="${1:-}"
     local -A _LAZY_HELP_FILE_DOCS=()
@@ -231,8 +247,8 @@ _lazy_help_browse() {
                     --delimiter=$'\t' \
                     --with-nth=2 \
                     --height=70% \
-                    --layout=reverse \
-                    --border=rounded \
+                    --reverse \
+                    --border \
                     --prompt='lhelp › ' \
                     --header='Select a category (Enter: open · Esc/Ctrl-C: quit)' \
                     --preview="cat '${tmp_dir}/cats/'{1}'.txt'" \
@@ -251,27 +267,61 @@ _lazy_help_browse() {
                 cmd_lines+=("$line")
             done
 
-            sel="$(
-                printf '%s\n' "${cmd_lines[@]}" | fzf \
-                    --delimiter=$'\t' \
-                    --with-nth=2 \
-                    --height=70% \
-                    --layout=reverse \
-                    --border=rounded \
-                    --prompt="${active_cat} › " \
-                    --header='Enter: read docs · Backspace (empty)/Esc/Left: categories · Ctrl-C: quit' \
-                    --bind='bspace:transform:[ -z {q} ] && echo "become(echo __BACK__)" || echo "backward-delete-char"' \
-                    --bind='esc:become(echo __BACK__),left:become(echo __BACK__)' \
-                    --preview="cat '${tmp_dir}/cmds/'{1}'.txt'" \
-                    --preview-window='right:60%:wrap' \
-                    --ansi
-            )"
-            rc=$?
-
-            if (( rc != 0 )) || [[ -z "$sel" ]]; then
-                rm -rf "$tmp_dir"
-                return 0
+            if (( fzf_modern )); then
+                sel="$(
+                    printf '%s\n' "${cmd_lines[@]}" | fzf \
+                        --delimiter=$'\t' \
+                        --with-nth=2 \
+                        --height=70% \
+                        --reverse \
+                        --border \
+                        --prompt="${active_cat} › " \
+                        --header='Enter: read docs · Backspace (empty)/Esc/Left: categories · Ctrl-C: quit' \
+                        --bind='bspace:transform:[ -z {q} ] && echo "become(echo __BACK__)" || echo "backward-delete-char"' \
+                        --bind='esc:become(echo __BACK__),left:become(echo __BACK__)' \
+                        --preview="cat '${tmp_dir}/cmds/'{1}'.txt'" \
+                        --preview-window='right:60%:wrap' \
+                        --ansi
+                )"
+                rc=$?
+                if (( rc != 0 )) || [[ -z "$sel" ]]; then
+                    rm -rf "$tmp_dir"
+                    return 0
+                fi
+            else
+                local -a legacy_binds=()
+                (( fzf_bspace_eof )) && legacy_binds+=(--bind='bspace:backward-delete-char/eof')
+                local raw_out expect_key
+                raw_out="$(
+                    printf '%s\n' "${cmd_lines[@]}" | fzf \
+                        --delimiter=$'\t' \
+                        --with-nth=2 \
+                        --height=70% \
+                        --reverse \
+                        --border \
+                        --expect=esc,left \
+                        --prompt="${active_cat} › " \
+                        --header='Enter: read docs · Backspace (empty)/Esc/Left: categories' \
+                        "${legacy_binds[@]}" \
+                        --preview="cat '${tmp_dir}/cmds/'{1}'.txt'" \
+                        --preview-window='right:60%:wrap' \
+                        --ansi
+                )"
+                rc=$?
+                if (( rc != 0 )); then
+                    sel="__BACK__"
+                else
+                    expect_key="${raw_out%%$'\n'*}"
+                    if [[ "$expect_key" == "esc" || "$expect_key" == "left" ]]; then
+                        sel="__BACK__"
+                    elif [[ "$raw_out" == *$'\n'* ]]; then
+                        sel="${raw_out#*$'\n'}"
+                    else
+                        sel="$raw_out"
+                    fi
+                fi
             fi
+
             if [[ "$sel" == "__BACK__" ]]; then
                 active_cat=""
                 break
