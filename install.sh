@@ -180,6 +180,28 @@ EOF
         fi
     }
 
+    _lazy_ensure_permissions() {
+        local had_nullglob=0
+        shopt -q nullglob && had_nullglob=1
+        shopt -s nullglob
+
+        local sh_file
+        for sh_file in \
+            "${script_dir}"/*.sh \
+            "${script_dir}/lib"/*.sh \
+            "${script_dir}/aliases"/*.sh \
+            "${script_dir}/functions"/*.sh \
+            "${script_dir}/tests"/*.sh; do
+            [[ -f "$sh_file" && ! -x "$sh_file" ]] || continue
+            chmod +x "$sh_file" 2>/dev/null || _lazy_run_as_root chmod +x "$sh_file" || {
+                (( had_nullglob )) || shopt -u nullglob
+                return 1
+            }
+        done
+
+        (( had_nullglob )) || shopt -u nullglob
+    }
+
     _lazy_run_as_root() {
         if [[ $EUID -eq 0 ]]; then
             "$@"
@@ -228,6 +250,7 @@ EOF
         if (( do_deps )); then
             _lazy_ensure_fzf || return 1
         fi
+        _lazy_ensure_permissions || return 1
         _lazy_ensure_config_env || return 1
         for target in "${targets[@]}"; do
             _lazy_install_to_file "$target" || return 1
@@ -257,7 +280,7 @@ _lazy_install_main "$_lazy_install_is_sourced" "$@" || _lazy_install_rc=$?
 
 unset -f _lazy_install_main _lazy_install_usage _lazy_run_as_needed \
     _lazy_install_to_file _lazy_uninstall_from_file _lazy_ensure_config_env \
-    _lazy_run_as_root _lazy_ensure_fzf 2>/dev/null || true
+    _lazy_ensure_permissions _lazy_run_as_root _lazy_ensure_fzf 2>/dev/null || true
 
 if (( _lazy_install_is_sourced )); then
     eval "unset _lazy_install_is_sourced _lazy_install_rc; return ${_lazy_install_rc}"
