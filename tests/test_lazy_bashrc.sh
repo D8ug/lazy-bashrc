@@ -313,13 +313,15 @@ git -C "$git_work" checkout -b develop >/dev/null 2>&1
 git -C "$git_work" checkout -b feature/alpha >/dev/null 2>&1
 git -C "$git_work" checkout main >/dev/null 2>&1
 
-# 9a. Test dr traces for gs, gcom, gcod, gd, gds, gl, gcm, gcmm, gcp, grbs, grbsm, grbsd, gh, ghp, gth, gps, gpsf, gpsfff, gcob (arg & prompt)
+# 9a. Test dr traces for gs, gb, g, gcom, gcod, gd, gds, gl, gcm, gcmm, gcp, grbs, grbsm, grbsd, gh, ghp, gth, gps, gpsf, gpsfff, gcob (arg & prompt)
 git_dr_err="${TMP_DIR}/git_dr_err.txt"
 bash -c "
     cd '${git_work}'
     source '${REPO_DIR}/init.sh'
     LAZY_COLOR=never
     dr gs
+    dr gb
+    dr g
     dr gcom
     dr gcod
     dr gd
@@ -344,6 +346,8 @@ bash -c "
 
 git_dr_content="$(cat "$git_dr_err")"
 assert_contains "$git_dr_content" "git status" "dr gs trace"
+assert_contains "$git_dr_content" "git branch --show-current" "dr gb trace"
+assert_contains "$git_dr_content" $'gb\n  git branch --show-current' "dr g nested trace"
 assert_contains "$git_dr_content" $'gco main\n  git checkout main' "dr gcom nested trace"
 assert_contains "$git_dr_content" $'gco develop\n  git checkout develop' "dr gcod nested trace"
 assert_contains "$git_dr_content" "git diff" "dr gd trace"
@@ -620,6 +624,8 @@ master_out="$(
         git merge-base --is-ancestor master HEAD && echo 'REBASED_MASTER=yes'
         gcom >/dev/null 2>&1
         echo \"AFTER_GCOM_MASTER=\$(git branch --show-current)\"
+        echo \"LIVE_GB=\$(gb)\"
+        echo \"LIVE_G=\$(g)\"
     " 2>"$master_dr_err"
 )"
 master_dr_content="$(cat "$master_dr_err")"
@@ -628,6 +634,8 @@ assert_contains "$master_dr_content" $'gco master\n  git checkout master' "dr gc
 assert_contains "$master_dr_content" $'grbs master\n  git rebase -i master' "dr grbsm uses configured LAZY_MAIN_BRANCH=master"
 assert_contains "$master_out" "REBASED_MASTER=yes" "grbsm rebases onto configured master branch"
 assert_contains "$master_out" "AFTER_GCOM_MASTER=master" "gcom checks out configured master branch"
+assert_contains "$master_out" "LIVE_GB=master" "gb prints current git branch"
+assert_contains "$master_out" "LIVE_G=master" "g prints current git branch"
 
 # 9h. Test live gcm (arg message, prompted message, and empty message rejection)
 live_gcm_out="$(

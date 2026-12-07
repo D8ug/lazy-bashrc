@@ -2,6 +2,10 @@
 
 lazy_alias gco git checkout
 lazy_alias gs git status
+lazy_alias gb git branch --show-current
+lazy_alias g gb
+lazy_doc gb "Show the current git branch."
+lazy_doc g "Show the current git branch (shorthand for gb)."
 lazy_alias gcod gco develop
 lazy_alias gd git diff
 lazy_alias gds gd --staged
