@@ -68,6 +68,7 @@ bash -n \
     "${REPO_DIR}/install.sh" \
     "${REPO_DIR}/refresh.sh" \
     "${REPO_DIR}/lib/core.sh" \
+    "${REPO_DIR}/aliases/ai.sh" \
     "${REPO_DIR}/aliases/apt.sh" \
     "${REPO_DIR}/aliases/git.sh" \
     "${REPO_DIR}/aliases/system.sh" \
@@ -1284,6 +1285,74 @@ legacy_nav_out="$(
 assert_eq "" "$(cat "${TMP_DIR}/legacy_err.txt")" "legacy fzf 0.29.0 runs without unsupported option/action errors"
 assert_contains "$(cat "$legacy_fzf_args")" "--expect=esc,left" "legacy fzf uses --expect=esc,left for going back"
 assert_contains "$legacy_nav_out" "╭─ gco  (git commands)" "legacy fzf opens selected command docs cleanly"
+
+# 20. Test AI CLI aliases (cld, cldd, agyd): dr traces, live arg forwarding, and lazy-help metadata
+ai_bin="${TMP_DIR}/ai_bin"
+ai_log="${TMP_DIR}/ai_calls.log"
+mkdir -p "$ai_bin"
+: > "$ai_log"
+
+cat > "${ai_bin}/claude" <<EOF
+#!/usr/bin/env bash
+printf 'claude' >> "${ai_log}"
+for a in "\$@"; do printf ' [%s]' "\$a" >> "${ai_log}"; done
+printf '\n' >> "${ai_log}"
+printf 'MOCK_CLAUDE_OUT:%s\n' "\$*"
+EOF
+
+cat > "${ai_bin}/agy" <<EOF
+#!/usr/bin/env bash
+printf 'agy' >> "${ai_log}"
+for a in "\$@"; do printf ' [%s]' "\$a" >> "${ai_log}"; done
+printf '\n' >> "${ai_log}"
+printf 'MOCK_AGY_OUT:%s\n' "\$*"
+EOF
+
+chmod +x "${ai_bin}/claude" "${ai_bin}/agy"
+
+ai_dr_out="${TMP_DIR}/ai_dr_out.txt"
+ai_dr_err="${TMP_DIR}/ai_dr_err.txt"
+PATH="${ai_bin}:${PATH}" bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr cld
+    dr cldd -p 'hello world'
+    dr agyd --help
+" >"$ai_dr_out" 2>"$ai_dr_err"
+
+assert_eq "" "$(cat "$ai_dr_out")" "dr cld/cldd/agyd produces no stdout"
+assert_eq "" "$(cat "$ai_log")" "dr cld/cldd/agyd does not invoke underlying binaries"
+assert_eq $'claude\nclaude --dangerously-skip-permissions -p hello\\ world\nagy --dangerously-skip-permissions --help' "$(cat "$ai_dr_err")" "dr cld/cldd/agyd prints expected traces"
+
+ai_live_out="${TMP_DIR}/ai_live_out.txt"
+ai_live_err="${TMP_DIR}/ai_live_err.txt"
+PATH="${ai_bin}:${PATH}" bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    cld -p 'fix bug'
+    cldd --resume
+    agyd 'do stuff'
+" >"$ai_live_out" 2>"$ai_live_err"
+
+assert_eq $'MOCK_CLAUDE_OUT:-p fix bug\nMOCK_CLAUDE_OUT:--dangerously-skip-permissions --resume\nMOCK_AGY_OUT:--dangerously-skip-permissions do stuff' "$(cat "$ai_live_out")" "live cld/cldd/agyd stdout stays clean"
+assert_eq $'claude [-p] [fix bug]\nclaude [--dangerously-skip-permissions] [--resume]\nagy [--dangerously-skip-permissions] [do stuff]' "$(cat "$ai_log")" "live cld/cldd/agyd forwards arguments intact"
+assert_eq $'claude -p fix\\ bug\nclaude --dangerously-skip-permissions --resume\nagy --dangerously-skip-permissions do\\ stuff' "$(cat "$ai_live_err")" "live cld/cldd/agyd prints expected traces"
+
+ai_help_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        lazy-help cld
+        lazy-help cldd
+        lazy-help agyd
+    "
+)"
+assert_contains "$ai_help_out" "╭─ cld  (ai commands)" "lazy-help cld shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: claude" "lazy-help cld shows expansion"
+assert_contains "$ai_help_out" "╭─ cldd  (ai commands)" "lazy-help cldd shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: claude --dangerously-skip-permissions" "lazy-help cldd shows expansion"
+assert_contains "$ai_help_out" "╭─ agyd  (ai commands)" "lazy-help agyd shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: agy --dangerously-skip-permissions" "lazy-help agyd shows expansion"
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
