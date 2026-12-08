@@ -21,6 +21,7 @@ lazy-bashrc/
 ├── lib/
 │   └── core.sh          # lazy_alias, lazy_register, lazy_run, dr
 ├── aliases/
+│   ├── ai.sh            # AI CLI shortcuts (cld, cldd, agyd)
 │   ├── apt.sh           # sai, saui -> sudo apt install/remove -y
 │   ├── git.sh           # Git shortcuts & workflow functions (gco, gs, gam, gps*, etc.)
 │   └── system.sh        # System shortcuts (sus -> sudo su)
@@ -106,6 +107,9 @@ refresh
 | `vimc <name>` | Creates `<name>.c` with a C `main` skeleton (if missing) and opens `vim` |
 | `refresh [rc]` | Runs `refresh.sh` and sources `~/.bashrc` (or `[rc]`) in current shell |
 | `sus [args...]` | `sudo su [args...]` |
+| `cld [args...]` | `claude [args...]` |
+| `cldd [args...]` | `claude --dangerously-skip-permissions [args...]` |
+| `agyd [args...]` | `agy --dangerously-skip-permissions [args...]` |
 | `log_color <color> <msg>` | Prints `<msg>` to `stderr` using a named color (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`) or ANSI code |
 | `log_red` / `log_blue` / ... | Shorthand wrappers (`log_red`, `log_green`, `log_yellow`, `log_blue`, `log_magenta`, `log_cyan`, `log_gray`) |
 | `validate [question]` | Prompts `are you sure? <question>? [y/n]` on `stderr`; returns 0 on `y`/`yes` |
