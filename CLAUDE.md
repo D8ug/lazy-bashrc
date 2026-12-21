@@ -166,29 +166,34 @@ Pay strict attention to these Bash and `lazy-bashrc` execution traps:
 lazy_run CGO_ENABLED=0 go build ./...
 lazy_alias gobuild CGO_ENABLED=0 go build ./...
 
-# RIGHT — use `env` so both live mode and `dr` trace/execute cleanly
+# RIGHT (for external binaries like go, pytest, make) — wrap with `env`
 lazy_run env CGO_ENABLED=0 go build ./...
 lazy_alias gobuild env CGO_ENABLED=0 go build ./...
 ```
 
+> **Note**: `lazy_run env VAR=value <cmd>` only works when `<cmd>` is an external executable on `$PATH`—`/usr/bin/env` cannot invoke Bash functions or `lazy_alias` commands (e.g., `gcom`). To temporarily override a variable for a `lazy-bashrc` function, save and restore the variable inside a registered wrapper function around `lazy_run <fn>`.
+
 ### 2. Chaining `&&` / `||` / `;` without wrapping every step in `lazy_run`
-Under `dr`, `lazy_run <leaf_cmd>` prints its trace and returns `0`. Any unwrapped command after `&&` or `;` will **execute for real during a dry-run**.
+Under `dr`, `lazy_run <leaf_cmd>` prints its trace and returns `0`. Inside a registered function, any unwrapped command after `&&` or `;` will **execute for real during a dry-run**.
 
 ```bash
 # WRONG — `./mybin` executes LIVE when the user runs `dr build_and_run`!
 build_and_run() {
     lazy_run make build && ./mybin
 }
+lazy_register build_and_run
 
-# RIGHT — wrap every command in `lazy_run` and register the function
+# RIGHT — wrap every command in `lazy_run`
 build_and_run() {
     lazy_run make build && lazy_run ./mybin
 }
 lazy_register build_and_run
 ```
 
-### 3. Assuming `lazy_run cd <dir>` changes `$PWD` during `dr`
-Because `cd` is an unregistered shell builtin, `lazy_run cd "$repo_dir"` is skipped when `LAZY_DRY_RUN=1` (`$PWD` does **not** change). Any subsequent read-only command or file check in the same function still runs in the caller's original `$PWD`.
+### 3. Assuming `lazy_run cd <dir>` (or a `cd` alias) changes `$PWD` during `dr`
+Because `cd` is an unregistered shell builtin, `lazy_run cd "$repo_dir"`—as well as registered `cd` wrappers like `cb`, `cd-work`, or a project `cma` alias—leaves `$PWD` unchanged when `LAZY_DRY_RUN=1`.
+- Any subsequent read-only command in the same function still runs in the caller's original `$PWD`.
+- Built-in `lazy-bashrc` helpers that inspect `$PWD` directly—such as `gps`, `gpsf`, `gpsfff` (`git branch --show-current`), `gam`, `gacmmnp` (`git status --porcelain`), and `fgco` (`git branch -a`)—will inspect the **caller's** `$PWD` (or fail outside a git repo) if chained as `lazy_run cma && lazy_run gps` under `dr`.
 
 ```bash
 # WRONG — under `dr`, `git branch --show-current` inspects the caller's old $PWD!
@@ -198,6 +203,7 @@ proj-push() {
     branch="$(git branch --show-current)" || return 1
     lazy_run git push origin "$branch"
 }
+lazy_register proj-push
 
 # RIGHT — pass explicit paths (`git -C`, full file paths) for read-only lookups
 proj-push() {
@@ -209,7 +215,7 @@ lazy_register proj-push
 ```
 
 ### 4. Shell operators (`|`, `&&`, `;`, `>`, `<`) inside `lazy_alias` or `lazy_run`
-`lazy_alias` quotes tokens as literal arguments to `lazy_run`, and shell redirections like `>` on a `lazy_run` line are evaluated by Bash **before** `lazy_run` checks `LAZY_DRY_RUN` (truncating files during `dr`!).
+`lazy_alias` quotes tokens as literal arguments to `lazy_run`, and shell redirections like `>` on a `lazy_run` line are evaluated by Bash **before** `lazy_run` checks `LAZY_DRY_RUN` (truncating files during `dr`!). Likewise, piping `lazy_run cmd1 | grep ...` fails with exit status `1` under `dr` because `lazy_run` emits empty `stdout` during a dry-run.
 
 ```bash
 # WRONG — passes "|" and "grep" as literal arguments to `docker`
@@ -219,13 +225,20 @@ lazy_alias errlogs "docker compose logs | grep ERROR"
 write_out() {
     lazy_run echo "hello" > out.txt
 }
+lazy_register write_out
 
-# RIGHT — use a registered function and guard redirections/pipelines against `LAZY_DRY_RUN`
+# RIGHT (pipeline) — trace in both modes and return 0 before running the pipe under `dr`
+errlogs() {
+    _lazy_print_cmd docker compose logs "$@" \| grep ERROR
+    [[ "${LAZY_DRY_RUN:-0}" == "1" ]] && return 0
+    docker compose logs "$@" | grep ERROR
+}
+lazy_register errlogs
+
+# RIGHT (redirection) — trace in both modes and skip file mutation under `dr`
 write_out() {
-    if [[ "${LAZY_DRY_RUN:-0}" == "1" ]]; then
-        _lazy_print_cmd write out.txt
-        return 0
-    fi
+    _lazy_print_cmd write out.txt
+    [[ "${LAZY_DRY_RUN:-0}" == "1" ]] && return 0
     printf 'hello\n' > out.txt
 }
 lazy_register write_out
@@ -235,12 +248,13 @@ lazy_register write_out
 Under `dr`, leaf commands inside `lazy_run` do not run and emit empty `stdout`.
 
 ```bash
-# WRONG — `sha` is empty during `dr`, producing a broken `git cherry-pick ""` trace
+# WRONG — `sha` is empty during `dr`, producing a broken `git cherry-pick ''` trace
 pick_head() {
     local sha
     sha="$(lazy_run git rev-parse HEAD)"
     lazy_run gcp "$sha"
 }
+lazy_register pick_head
 
 # RIGHT — run read-only queries directly; use `lazy_run` for workflow actions
 pick_head() {
@@ -265,7 +279,7 @@ ln -s /opt/git/myapp/myapp.bashrc /opt/git/lazy-bashrc/projects/myapp.bashrc
 ```
 
 ### How External Project Files Integrate
-- **Load order**: `init.sh` sources `projects/*.{bashrc,sh,bash}` (in extension order `bashrc`, `sh`, `bash`, and alphabetically within each extension) **after** `aliases/*.sh` and `functions/*.sh`, and **before** `local/*.sh`. External files can freely compose on top of all built-in `lazy-bashrc` commands (`gco`, `gcom`, `gps`, `cd-work`, `lazy_prompt`, `validate`, `log_green`, etc.).
+- **Load order**: `init.sh` sources `projects/*.{bashrc,sh,bash}` (in extension order `bashrc`, `sh`, `bash`, and alphabetically within each extension) **after** `aliases/*.sh` and `functions/*.sh`, and **before** `local/*.sh`. External files can compose on top of built-in `lazy-bashrc` commands (`gco`, `gcom`, `gpl`, `cd-work`, `lazy_prompt`, `validate`, `log_green`, etc.). Note Trap #3 above: avoid chaining a repo `cd` alias (`cma`) with `$PWD`-inspecting built-ins (`gps`, `gpsf`, `gpsfff`, `gam`, `gacmmnp`, `fgco`) in "run-from-anywhere" functions; query `git -C "$MYAPP_DIR"` explicitly instead.
 - **`lazy-help` category**: Every public command in `myapp.bashrc` is automatically indexed under the category **`myapp.bashrc commands`** (for `projects/`, the category includes the filename extension).
 
 ### Critical Rules for External `<repo>.bashrc` Files
@@ -326,21 +340,23 @@ When developing `<repo>.bashrc` inside another repository, test it against `lazy
 ```bash
 bash -euo pipefail -c '
     LAZY_DIR="/opt/git/lazy-bashrc"
-    TARGET_RC="/path/to/myapp/myapp.bashrc"
+    TARGET_RC="$(readlink -f "./myapp.bashrc")"
 
     bash -n "$TARGET_RC"
 
     tmp="$(mktemp -d)"
-    trap "rm -rf \"$tmp\"" EXIT
+    trap '\''rm -rf "$tmp"'\'' EXIT
     mkdir -p "$tmp/projects" "$tmp/xdg/lazy-bashrc"
     ln -s "$TARGET_RC" "$tmp/projects/$(basename "$TARGET_RC")"
     printf "LAZY_PROJECTS_DIR=%q\nLAZY_COLOR=never\n" "$tmp/projects" > "$tmp/xdg/lazy-bashrc/config.env"
 
-    XDG_CONFIG_HOME="$tmp/xdg" bash -c "
-        source \"$LAZY_DIR/init.sh\"
-        dr myapp-sync
+    XDG_CONFIG_HOME="$tmp/xdg" bash -c '\''
+        source "$1/init.sh" &&
+        [[ $- != *e* && $- != *u* ]] &&
+        [[ -n "${_LAZY_FUNCTIONS[myapp-sync]:-}" ]] &&
+        dr myapp-sync &&
         lazy-help myapp-sync
-    "
+    '\'' _ "$LAZY_DIR"
 '
 ```
 
@@ -354,7 +370,7 @@ bash -euo pipefail -c '
 - [ ] No `set -e` / `set -u` / `set -o pipefail`, leaked `shopt` flags, or un-`local`ized variables in sourced files; private helpers start with `_`
 - [ ] All tracked `*.sh` files have executable permissions (`chmod +x`, git mode `100755`)
 - [ ] `lazy-help <cmd>` displays accurate docs (`#` comment directly above definition or `lazy_doc`) and `README.md` is updated
-- [ ] `bash tests/test_lazy_bashrc.sh` passes with `0 failed`
+- [ ] New tests (`dr`, live execution, error/edge cases, `lazy-help`) added in `tests/test_lazy_bashrc.sh` (plus any new `.sh` file added to its `bash -n` list), and `bash tests/test_lazy_bashrc.sh` passes with `0 failed`
 - [ ] GitHub PR opened and approved by an independent **subagent** with **zero comments** before merging to `main`
 
 ---
