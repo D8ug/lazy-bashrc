@@ -154,6 +154,211 @@ When `init.sh` is sourced:
 
 ---
 
+## Common `lazy_run` / `dr` / `lazy_alias` Traps (`WRONG` vs `RIGHT`)
+
+Pay strict attention to these Bash and `lazy-bashrc` execution traps:
+
+### 1. Inline `VAR=value` environment assignments in `lazy_run` / `lazy_alias`
+`lazy_run` executes `"$@"` directly after parameter expansion, so Bash treats a leading `FOO=bar` token as a literal command name rather than an environment assignment.
+
+```bash
+# WRONG — fails at runtime with "CGO_ENABLED=0: command not found"
+lazy_run CGO_ENABLED=0 go build ./...
+lazy_alias gobuild CGO_ENABLED=0 go build ./...
+
+# RIGHT — use `env` so both live mode and `dr` trace/execute cleanly
+lazy_run env CGO_ENABLED=0 go build ./...
+lazy_alias gobuild env CGO_ENABLED=0 go build ./...
+```
+
+### 2. Chaining `&&` / `||` / `;` without wrapping every step in `lazy_run`
+Under `dr`, `lazy_run <leaf_cmd>` prints its trace and returns `0`. Any unwrapped command after `&&` or `;` will **execute for real during a dry-run**.
+
+```bash
+# WRONG — `./mybin` executes LIVE when the user runs `dr build_and_run`!
+build_and_run() {
+    lazy_run make build && ./mybin
+}
+
+# RIGHT — wrap every command in `lazy_run` and register the function
+build_and_run() {
+    lazy_run make build && lazy_run ./mybin
+}
+lazy_register build_and_run
+```
+
+### 3. Assuming `lazy_run cd <dir>` changes `$PWD` during `dr`
+Because `cd` is an unregistered shell builtin, `lazy_run cd "$repo_dir"` is skipped when `LAZY_DRY_RUN=1` (`$PWD` does **not** change). Any subsequent read-only command or file check in the same function still runs in the caller's original `$PWD`.
+
+```bash
+# WRONG — under `dr`, `git branch --show-current` inspects the caller's old $PWD!
+proj-push() {
+    lazy_run cd "$PROJ_DIR" || return 1
+    local branch
+    branch="$(git branch --show-current)" || return 1
+    lazy_run git push origin "$branch"
+}
+
+# RIGHT — pass explicit paths (`git -C`, full file paths) for read-only lookups
+proj-push() {
+    local branch
+    branch="$(git -C "$PROJ_DIR" branch --show-current 2>/dev/null)" && [[ -n "$branch" ]] || return 1
+    lazy_run cd "$PROJ_DIR" && lazy_run git push origin "$branch"
+}
+lazy_register proj-push
+```
+
+### 4. Shell operators (`|`, `&&`, `;`, `>`, `<`) inside `lazy_alias` or `lazy_run`
+`lazy_alias` quotes tokens as literal arguments to `lazy_run`, and shell redirections like `>` on a `lazy_run` line are evaluated by Bash **before** `lazy_run` checks `LAZY_DRY_RUN` (truncating files during `dr`!).
+
+```bash
+# WRONG — passes "|" and "grep" as literal arguments to `docker`
+lazy_alias errlogs "docker compose logs | grep ERROR"
+
+# WRONG — truncates/creates `out.txt` even during `dr write_out`!
+write_out() {
+    lazy_run echo "hello" > out.txt
+}
+
+# RIGHT — use a registered function and guard redirections/pipelines against `LAZY_DRY_RUN`
+write_out() {
+    if [[ "${LAZY_DRY_RUN:-0}" == "1" ]]; then
+        _lazy_print_cmd write out.txt
+        return 0
+    fi
+    printf 'hello\n' > out.txt
+}
+lazy_register write_out
+```
+
+### 5. Capturing `stdout` from `lazy_run` (`var="$(lazy_run ...)"`)
+Under `dr`, leaf commands inside `lazy_run` do not run and emit empty `stdout`.
+
+```bash
+# WRONG — `sha` is empty during `dr`, producing a broken `git cherry-pick ""` trace
+pick_head() {
+    local sha
+    sha="$(lazy_run git rev-parse HEAD)"
+    lazy_run gcp "$sha"
+}
+
+# RIGHT — run read-only queries directly; use `lazy_run` for workflow actions
+pick_head() {
+    local sha
+    sha="$(git rev-parse HEAD)" || return 1
+    lazy_run gcp "$sha"
+}
+lazy_register pick_head
+```
+
+### 6. Forgetting `lazy_register` on custom functions
+Without `lazy_register <fn>`, `dr <fn>` treats `<fn>` as an unregistered command—printing only `<fn>` and never stepping inside to trace its internal `lazy_run` calls. Always put `lazy_register <fn>` right after the function definition.
+
+---
+
+## Authoring External Per-Repo `<repo>.bashrc` Files
+
+Other repositories can define their own repo-specific commands in an external `<repo>.bashrc` (or `*.sh` / `*.bash`) file stored in that repository and symlinked into `${LAZY_PROJECTS_DIR:-${LAZY_BASHRC_DIR}/projects}/`:
+
+```bash
+ln -s /opt/git/myapp/myapp.bashrc /opt/git/lazy-bashrc/projects/myapp.bashrc
+```
+
+### How External Project Files Integrate
+- **Load order**: `init.sh` sources `projects/*.{bashrc,sh,bash}` (in extension order `bashrc`, `sh`, `bash`, and alphabetically within each extension) **after** `aliases/*.sh` and `functions/*.sh`, and **before** `local/*.sh`. External files can freely compose on top of all built-in `lazy-bashrc` commands (`gco`, `gcom`, `gps`, `cd-work`, `lazy_prompt`, `validate`, `log_green`, etc.).
+- **`lazy-help` category**: Every public command in `myapp.bashrc` is automatically indexed under the category **`myapp.bashrc commands`** (for `projects/`, the category includes the filename extension).
+
+### Critical Rules for External `<repo>.bashrc` Files
+
+1. **Resolve symlinks before computing the external repo's path (`BASH_SOURCE[0]` trap)**
+   When `init.sh` sources `/opt/git/lazy-bashrc/projects/myapp.bashrc`, `${BASH_SOURCE[0]}` is the **symlink path inside `lazy-bashrc/projects/`**, *not* `/opt/git/myapp/myapp.bashrc`.
+   ```bash
+   # WRONG — resolves to /opt/git/lazy-bashrc/projects when loaded via symlink!
+   MYAPP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+   # RIGHT — follow the symlink target with `readlink -f` first
+   MYAPP_DIR="$(cd -P "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+   ```
+
+2. **Namespace all public commands, variables, and private helpers**
+   All files in `projects/` load globally into the same interactive shell session. Generic command names (`build`, `test`, `run`, `deploy`, `clean`) will silently overwrite commands from other symlinked repos or shadow shell builtins/binaries (e.g., `test` shadows Bash's `test` builtin!).
+   - Prefix public commands with a short repo prefix: `myapp-build`, `myapp-test`, `cd-myapp` (or `cma`).
+   - Prefix private helpers with `_<repo>_`: `_myapp_compose` (leading `_` keeps them hidden from `lazy-help`).
+   - Prefix persistent repo directory variables (`MYAPP_DIR`) and `unset` any temporary top-level variables at the end of the file.
+
+3. **Guard against standalone sourcing before `lazy-bashrc`**
+   Include a top-of-file check so sourcing `<repo>.bashrc` directly without `lazy-bashrc` loaded fails cleanly without shell errors or `exit`ing the user's terminal.
+
+### Canonical `<repo>.bashrc` Template
+
+```bash
+#!/usr/bin/env bash
+# Per-project lazy-bashrc commands for myapp.
+# Install: ln -s /opt/git/myapp/myapp.bashrc /opt/git/lazy-bashrc/projects/myapp.bashrc
+
+if ! declare -F lazy_alias >/dev/null 2>&1; then
+    printf 'myapp.bashrc: lazy-bashrc is not loaded (source /opt/git/lazy-bashrc/init.sh first)\n' >&2
+    return 1 2>/dev/null || exit 1
+fi
+
+MYAPP_DIR="$(cd -P "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+# Jump to the myapp repository root.
+lazy_alias cma cd "$MYAPP_DIR"
+
+# Run the myapp test suite from anywhere.
+myapp-test() {
+    lazy_run env PYTHONDONTWRITEBYTECODE=1 pytest "${MYAPP_DIR}/tests" "$@"
+}
+lazy_register myapp-test
+
+# Pull latest main in myapp and run tests.
+myapp-sync() {
+    lazy_run cma && lazy_run gcom && lazy_run gpl && lazy_run myapp-test "$@"
+}
+lazy_register myapp-sync
+```
+
+### Headless Verification Recipe for External `<repo>.bashrc` Files
+
+When developing `<repo>.bashrc` inside another repository, test it against `lazy-bashrc` in an isolated subshell (without modifying `~/.bashrc` or `/opt/git/lazy-bashrc/projects/`) using a temporary `XDG_CONFIG_HOME` override:
+
+```bash
+bash -euo pipefail -c '
+    LAZY_DIR="/opt/git/lazy-bashrc"
+    TARGET_RC="/path/to/myapp/myapp.bashrc"
+
+    bash -n "$TARGET_RC"
+
+    tmp="$(mktemp -d)"
+    trap "rm -rf \"$tmp\"" EXIT
+    mkdir -p "$tmp/projects" "$tmp/xdg/lazy-bashrc"
+    ln -s "$TARGET_RC" "$tmp/projects/$(basename "$TARGET_RC")"
+    printf "LAZY_PROJECTS_DIR=%q\nLAZY_COLOR=never\n" "$tmp/projects" > "$tmp/xdg/lazy-bashrc/config.env"
+
+    XDG_CONFIG_HOME="$tmp/xdg" bash -c "
+        source \"$LAZY_DIR/init.sh\"
+        dr myapp-sync
+        lazy-help myapp-sync
+    "
+'
+```
+
+---
+
+## Pre-PR Checklist
+
+- [ ] Working on a dedicated branch off up-to-date `main` (never directly on `main`)
+- [ ] All aliases use `lazy_alias`; all composite functions use `lazy_run` + `lazy_register`
+- [ ] `dr <cmd>` produces the expected indented trace on `stderr`, zero `stdout`, and zero filesystem/git/PWD mutations
+- [ ] No `set -e` / `set -u` / `set -o pipefail`, leaked `shopt` flags, or un-`local`ized variables in sourced files; private helpers start with `_`
+- [ ] All tracked `*.sh` files have executable permissions (`chmod +x`, git mode `100755`)
+- [ ] `lazy-help <cmd>` displays accurate docs (`#` comment directly above definition or `lazy_doc`) and `README.md` is updated
+- [ ] `bash tests/test_lazy_bashrc.sh` passes with `0 failed`
+- [ ] GitHub PR opened and approved by an independent **subagent** with **zero comments** before merging to `main`
+
+---
+
 ## GitHub CLI (`gh`) Tips in This Repo
 
 - **Name collision with `gh` (`git stash`)**: Inside shells where `lazy-bashrc` is loaded, `gh` is a `lazy_alias` for `git stash`. Always run `command gh ...` (or the `gth` alias) when calling the GitHub CLI.
