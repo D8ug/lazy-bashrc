@@ -1,6 +1,6 @@
 # lazy-bashrc
 
-A modular, composable Bash alias and function framework with blue execution tracing and dry-run (`dr`) support.
+**lazy-bashrc** ([github.com/D8ug/lazy-bashrc](https://github.com/D8ug/lazy-bashrc)) is a modular, composable Bash `.bashrc` alias and function framework with blue execution tracing, dry-run (`dr`) support, interactive `fzf` command browsing (`lazy-help`), and per-project `.bashrc` symlinks.
 
 ## Features
 
@@ -44,6 +44,7 @@ lazy-bashrc/
 ## Quick Start
 
 ```bash
+git clone https://github.com/D8ug/lazy-bashrc.git /opt/git/lazy-bashrc
 cd /opt/git/lazy-bashrc
 source ./install.sh
 ```
