@@ -13,6 +13,8 @@ lazy_alias gdd gd develop
 lazy_doc gdd "Show git diff against develop."
 lazy_alias gl git log --oneline --graph --decorate
 lazy_alias gpl git pull
+lazy_alias gcl git clone --recursive
+lazy_doc gcl "Clone a git repository recursively including submodules."
 lazy_alias gcmm git commit --amend
 lazy_alias gcp git cherry-pick
 lazy_alias grbs git rebase -i

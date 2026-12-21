@@ -80,6 +80,7 @@ refresh
 | `gdd [args...]` | `gd develop [args...]` (`git diff develop [args...]`) |
 | `gl [args...]` | `git log --oneline --graph --decorate [args...]` |
 | `gpl [args...]` | `git pull [args...]` |
+| `gcl <repo> [args...]` | `git clone --recursive <repo> [args...]` |
 | `gcm [message]` | `git commit -m "<message>"` (prompts for commit message if omitted) |
 | `gcmm [args...]` | `git commit --amend [args...]` |
 | `gcp <args...>` | `git cherry-pick <args...>` |
