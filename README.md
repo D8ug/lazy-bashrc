@@ -22,7 +22,7 @@ lazy-bashrc/
 ├── lib/
 │   └── core.sh          # lazy_alias, lazy_register, lazy_run, dr
 ├── aliases/
-│   ├── ai.sh            # AI CLI shortcuts (cld, cldd, agyd)
+│   ├── ai.sh            # AI CLI shortcuts (cld, cldd, agyd, agyli, agylo, agyst, agyuse, agysw)
 │   ├── apt.sh           # sai, saui -> sudo apt install/remove -y
 │   ├── git.sh           # Git shortcuts & workflow functions (gco, gs, gam, gps*, etc.)
 │   └── system.sh        # System shortcuts (sus -> sudo su)
@@ -119,6 +119,11 @@ refresh
 | `cld [args...]` | `claude [args...]` |
 | `cldd [args...]` | `claude --dangerously-skip-permissions [args...]` |
 | `agyd [args...]` | `agy --dangerously-skip-permissions [args...]` |
+| `agyli [args...]` | `agy login [args...]` |
+| `agylo [args...]` | `agy logout [args...]` |
+| `agyst [args...]` | `agy login --status [args...]` |
+| `agyuse [args...]` | `agy usage [args...]` |
+| `agysw [args...]` | Runs `agylo` → `agyli [args...]` → `agyst` (switch Antigravity accounts) |
 | `log_color <color> <msg>` | Prints `<msg>` to `stderr` using a named color (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`) or ANSI code |
 | `log_red` / `log_blue` / ... | Shorthand wrappers (`log_red`, `log_green`, `log_yellow`, `log_blue`, `log_magenta`, `log_cyan`, `log_gray`) |
 | `validate [question]` | Prompts `are you sure? <question>? [y/n]` on `stderr`; returns 0 on `y`/`yes` |
