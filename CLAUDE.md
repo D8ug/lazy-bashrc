@@ -99,7 +99,9 @@ When `init.sh` is sourced:
 - **`lazy_register <fn...>`**
   Registers custom functions in `_LAZY_FUNCTIONS` and records source/category metadata so `lazy_run`, `dr`, and `lazy-help` recognize them.
 - **`dr <command> [args...]`**
-  Runs `<command>` with `LAZY_DRY_RUN=1` and restores the previous `LAZY_DRY_RUN` value on return.
+  Temporarily sets `LAZY_DRY_RUN=1` (and restores the previous `LAZY_DRY_RUN` value on return; returns `2` with a usage message on `stderr` if called with no arguments):
+  - If `$1` is registered in `_LAZY_FUNCTIONS`, invokes `"$@"` so its internal `lazy_run` / `_lazy_print_cmd` calls print the full nested trace without executing leaf commands.
+  - If `$1` is **not** registered in `_LAZY_FUNCTIONS` (an external binary, shell builtin, or unregistered function), prints the formatted command to `stderr` via `_lazy_print_cmd "$@"` and returns `0` without executing `"$@"`. (This is why `lazy_register` is required for `dr` to step inside custom functions.)
 - **`lazy_doc <cmd> <description...>`**
   Attaches or overrides documentation text displayed by `lazy-help <cmd>`.
 - **`lazy_prompt <label> [args...]`**
