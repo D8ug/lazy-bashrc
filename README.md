@@ -93,6 +93,7 @@ refresh
 | `gpsfff [args...]` | `git push --force [args...] origin <current_branch>` |
 | `gam` | Runs `gs` and `git add` on unstaged modified files only |
 | `gacmmnp [args...]` | Runs `gam` → `gcmm [args...]` → `gpsf` |
+| `gsmur [args...]` | `git submodule update --recursive [args...]` |
 | `cd-work <dir>` | `cd "${LAZY_WORK_DIR}/<dir>"` |
 | `cb` | `cd-work lazy-bashrc` (`cd /opt/git/lazy-bashrc`) |
 | `c`, `cc`, `ccc`, ... | `cd ..`, `cd ../..`, `cd ../../..`, ... (up to 16 levels) |

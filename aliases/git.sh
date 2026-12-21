@@ -18,6 +18,8 @@ lazy_alias grbsd grbs develop
 lazy_alias gth command gh
 lazy_alias gh git stash
 lazy_alias ghp gh pop
+lazy_alias gsmur git submodule update --recursive
+lazy_doc gsmur "Recursively update git submodules to their recorded commits."
 
 # Check out or rebase onto the configured main branch (LAZY_MAIN_BRANCH, default: main).
 unalias gcom grbsm 2>/dev/null || true
