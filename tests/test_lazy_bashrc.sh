@@ -949,6 +949,147 @@ assert_contains "$gcl_help_out" "╭─ gcl  (git commands)" "lazy-help gcl show
 assert_contains "$gcl_help_out" "Expands to: git clone --recursive" "lazy-help gcl shows git clone --recursive expansion"
 assert_contains "$gcl_help_out" "Clone a git repository recursively including submodules." "lazy-help gcl shows documentation"
 
+# 9l. Test gdm (dr traces with default main, LAZY_MAIN_BRANCH=master & runtime overrides, live diff, arg forwarding, and lazy-help)
+gdm_main_repo="${TMP_DIR}/gdm_main_repo"
+git init -b main "$gdm_main_repo" >/dev/null 2>&1
+git -C "$gdm_main_repo" config user.name "Test User"
+git -C "$gdm_main_repo" config user.email "test@example.com"
+printf 'base_line\n' > "${gdm_main_repo}/base.txt"
+git -C "$gdm_main_repo" add base.txt
+git -C "$gdm_main_repo" commit -m "base" >/dev/null 2>&1
+git -C "$gdm_main_repo" checkout -b feat/gdm-test >/dev/null 2>&1
+printf 'feat_line\n' >> "${gdm_main_repo}/base.txt"
+printf 'extra_line\n' > "${gdm_main_repo}/extra.txt"
+git -C "$gdm_main_repo" add base.txt extra.txt
+git -C "$gdm_main_repo" commit -m "feature changes" >/dev/null 2>&1
+
+gdm_alias_out="$(
+    bash -c "
+        shopt -s expand_aliases
+        alias gdm='echo old_gdm'
+        XDG_CONFIG_HOME='${TMP_DIR}/gdm_empty_xdg' source '${REPO_DIR}/init.sh'
+        alias gdm >/dev/null 2>&1 && echo 'GDM_ALIAS_STILL_SET' || echo 'GDM_ALIAS_CLEARED'
+        declare -F gdm >/dev/null && echo 'GDM_FN_OK'
+    " 2>/dev/null
+)"
+assert_eq $'GDM_ALIAS_CLEARED\nGDM_FN_OK' "$gdm_alias_out" "init.sh clears pre-existing gdm alias with expand_aliases enabled and defines gdm function"
+
+: > "$MOCK_LOG"
+gdm_dr_out="${TMP_DIR}/gdm_dr_out.txt"
+gdm_dr_err="${TMP_DIR}/gdm_dr_err.txt"
+PATH="${TMP_DIR}/bin:${PATH}" bash -c "
+    cd '${gdm_main_repo}'
+    unset LAZY_MAIN_BRANCH
+    XDG_CONFIG_HOME='${TMP_DIR}/gdm_empty_xdg' source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr gdm
+    dr gdm --stat
+" >"$gdm_dr_out" 2>"$gdm_dr_err"
+assert_eq "" "$(cat "$gdm_dr_out")" "dr gdm produces no stdout"
+assert_eq "" "$(cat "$MOCK_LOG")" "dr gdm does not invoke git"
+assert_eq $'gd main\n  git diff main\ngd main --stat\n  git diff main --stat' "$(cat "$gdm_dr_err")" "dr gdm prints nested gd -> git diff traces with default main and extra args"
+
+: > "$MOCK_LOG"
+gdm_dyn_out="${TMP_DIR}/gdm_dyn_out.txt"
+gdm_dyn_err="${TMP_DIR}/gdm_dyn_err.txt"
+PATH="${TMP_DIR}/bin:${PATH}" bash -c "
+    cd '${gdm_main_repo}'
+    unset LAZY_MAIN_BRANCH
+    XDG_CONFIG_HOME='${TMP_DIR}/gdm_empty_xdg' source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    LAZY_MAIN_BRANCH=develop dr gdm --name-only
+    LAZY_MAIN_BRANCH='' dr gdm
+" >"$gdm_dyn_out" 2>"$gdm_dyn_err"
+assert_eq "" "$(cat "$gdm_dyn_out")" "dr gdm with runtime LAZY_MAIN_BRANCH overrides produces no stdout"
+assert_eq "" "$(cat "$MOCK_LOG")" "dr gdm with runtime LAZY_MAIN_BRANCH overrides does not invoke git"
+assert_eq $'gd develop --name-only\n  git diff develop --name-only\ngd main\n  git diff main' "$(cat "$gdm_dyn_err")" "gdm dynamically reads LAZY_MAIN_BRANCH at runtime and falls back to main when empty"
+
+gdm_live_err="${TMP_DIR}/gdm_live_err.txt"
+gdm_live_out="$(
+    bash -c "
+        cd '${gdm_main_repo}'
+        unset LAZY_MAIN_BRANCH
+        XDG_CONFIG_HOME='${TMP_DIR}/gdm_empty_xdg' source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        echo '===GDM==='
+        gdm
+        echo '===GDM_STAT==='
+        gdm --stat
+        echo '===GDM_PATH==='
+        gdm -- base.txt
+    " 2>"$gdm_live_err"
+)"
+gdm_full_part="${gdm_live_out#*===GDM===}"
+gdm_full_part="${gdm_full_part%%===GDM_STAT===*}"
+gdm_stat_part="${gdm_live_out#*===GDM_STAT===}"
+gdm_stat_part="${gdm_stat_part%%===GDM_PATH===*}"
+gdm_path_part="${gdm_live_out#*===GDM_PATH===}"
+
+assert_contains "$gdm_full_part" "+feat_line" "live gdm shows diff against main for modified file"
+assert_contains "$gdm_full_part" "+extra_line" "live gdm shows diff against main for added file"
+assert_contains "$gdm_stat_part" "base.txt" "live gdm forwards --stat flag"
+assert_not_contains "$gdm_stat_part" "+feat_line" "live gdm --stat prints summary without patch lines"
+assert_contains "$gdm_path_part" "+feat_line" "live gdm forwards pathspec for base.txt"
+assert_not_contains "$gdm_path_part" "+extra_line" "live gdm pathspec excludes extra.txt"
+assert_contains "$(cat "$gdm_live_err")" $'gd main\n  git diff main' "live gdm traces nested gd -> git diff"
+
+gdm_master_repo="${TMP_DIR}/gdm_master_repo"
+gdm_master_xdg="${TMP_DIR}/gdm_master_xdg/lazy-bashrc"
+mkdir -p "$gdm_master_xdg"
+printf 'LAZY_MAIN_BRANCH="master"\nLAZY_COLOR=never\n' > "${gdm_master_xdg}/config.env"
+
+git init -b master "$gdm_master_repo" >/dev/null 2>&1
+git -C "$gdm_master_repo" config user.name "Test User"
+git -C "$gdm_master_repo" config user.email "test@example.com"
+printf 'master_base\n' > "${gdm_master_repo}/app.txt"
+git -C "$gdm_master_repo" add app.txt
+git -C "$gdm_master_repo" commit -m "master base" >/dev/null 2>&1
+git -C "$gdm_master_repo" checkout -b feat/gdm-master >/dev/null 2>&1
+printf 'master_feat_line\n' >> "${gdm_master_repo}/app.txt"
+git -C "$gdm_master_repo" add app.txt
+git -C "$gdm_master_repo" commit -m "master feature" >/dev/null 2>&1
+
+gdm_master_dr_out="${TMP_DIR}/gdm_master_dr_out.txt"
+gdm_master_dr_err="${TMP_DIR}/gdm_master_dr_err.txt"
+bash -c "
+    cd '${gdm_master_repo}'
+    unset LAZY_MAIN_BRANCH
+    XDG_CONFIG_HOME='${TMP_DIR}/gdm_master_xdg' source '${REPO_DIR}/init.sh'
+    dr gdm
+    dr gdm --stat
+" >"$gdm_master_dr_out" 2>"$gdm_master_dr_err"
+assert_eq "" "$(cat "$gdm_master_dr_out")" "dr gdm with LAZY_MAIN_BRANCH=master produces no stdout"
+assert_eq $'gd master\n  git diff master\ngd master --stat\n  git diff master --stat' "$(cat "$gdm_master_dr_err")" "dr gdm uses configured LAZY_MAIN_BRANCH=master and forwards args"
+
+gdm_master_live_out="$(
+    bash -c "
+        cd '${gdm_master_repo}'
+        unset LAZY_MAIN_BRANCH
+        XDG_CONFIG_HOME='${TMP_DIR}/gdm_master_xdg' source '${REPO_DIR}/init.sh'
+        echo '===MASTER_GDM==='
+        gdm
+        echo '===MASTER_STAT==='
+        gdm --stat
+    " 2>/dev/null
+)"
+gdm_master_full="${gdm_master_live_out#*===MASTER_GDM===}"
+gdm_master_full="${gdm_master_full%%===MASTER_STAT===*}"
+gdm_master_stat="${gdm_master_live_out#*===MASTER_STAT===}"
+assert_contains "$gdm_master_full" "+master_feat_line" "live gdm diffs against configured LAZY_MAIN_BRANCH=master"
+assert_contains "$gdm_master_stat" "app.txt" "live gdm with LAZY_MAIN_BRANCH=master forwards --stat"
+assert_not_contains "$gdm_master_stat" "+master_feat_line" "live gdm --stat with master omits patch lines"
+
+gdm_help_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        lazy-help gdm
+    "
+)"
+assert_contains "$gdm_help_out" "╭─ gdm  (git commands)" "lazy-help gdm shows git commands category"
+assert_contains "$gdm_help_out" "Show git diff against the configured main branch (LAZY_MAIN_BRANCH, default: main)." "lazy-help gdm displays documentation"
+assert_contains "$gdm_help_out" "aliases/git.sh" "lazy-help gdm reports aliases/git.sh source"
+
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"
 refresh_bare="${TMP_DIR}/refresh_bare.git"

@@ -25,16 +25,20 @@ lazy_alias ghp gh pop
 lazy_alias gsmur git submodule update --recursive
 lazy_doc gsmur "Recursively update git submodules to their recorded commits."
 
-# Check out or rebase onto the configured main branch (LAZY_MAIN_BRANCH, default: main).
-unalias gcom grbsm 2>/dev/null || true
+# Check out, diff against, or rebase onto the configured main branch (LAZY_MAIN_BRANCH, default: main).
+unalias gcom gdm grbsm 2>/dev/null || true
 gcom() {
     lazy_run gco "${LAZY_MAIN_BRANCH:-main}" "$@"
+}
+gdm() {
+    lazy_run gd "${LAZY_MAIN_BRANCH:-main}" "$@"
 }
 grbsm() {
     lazy_run grbs "${LAZY_MAIN_BRANCH:-main}" "$@"
 }
-lazy_register gcom grbsm
+lazy_register gcom gdm grbsm
 lazy_doc gcom "Check out the configured main branch (LAZY_MAIN_BRANCH, default: main)."
+lazy_doc gdm "Show git diff against the configured main branch (LAZY_MAIN_BRANCH, default: main)."
 lazy_doc grbsm "Interactive rebase onto the configured main branch (LAZY_MAIN_BRANCH, default: main)."
 
 # Create and check out a new branch; prompts if no name is given.
