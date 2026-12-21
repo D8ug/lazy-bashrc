@@ -77,6 +77,7 @@ refresh
 | `gcob [branch]` | `gco -b <branch>` (prompts for branch name if omitted) |
 | `gd [args...]` | `git diff [args...]` |
 | `gds [args...]` | `gd --staged [args...]` (`git diff --staged [args...]`) |
+| `gdd [args...]` | `gd develop [args...]` (`git diff develop [args...]`) |
 | `gl [args...]` | `git log --oneline --graph --decorate [args...]` |
 | `gpl [args...]` | `git pull [args...]` |
 | `gcm [message]` | `git commit -m "<message>"` (prompts for commit message if omitted) |

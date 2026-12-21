@@ -9,6 +9,8 @@ lazy_doc g "Show the current git branch (shorthand for gb)."
 lazy_alias gcod gco develop
 lazy_alias gd git diff
 lazy_alias gds gd --staged
+lazy_alias gdd gd develop
+lazy_doc gdd "Show git diff against develop."
 lazy_alias gl git log --oneline --graph --decorate
 lazy_alias gpl git pull
 lazy_alias gcmm git commit --amend
