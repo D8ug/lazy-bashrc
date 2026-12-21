@@ -14,6 +14,7 @@ A modular, composable Bash alias and function framework with blue execution trac
 
 ```text
 lazy-bashrc/
+├── CLAUDE.md            # Repo guide, implementation conventions, and PR rules
 ├── init.sh              # Entry point sourced by ~/.bashrc and /root/.bashrc
 ├── install.sh           # Adds/removes bashrc hooks and creates config.env
 ├── refresh.sh           # Runs cb -> gcom -> gpl and reloads ~/.bashrc (when sourced)
