@@ -887,6 +887,68 @@ assert_contains "$gdd_help_out" "╭─ gdd  (git commands)" "lazy-help gdd show
 assert_contains "$gdd_help_out" "Expands to: gd develop" "lazy-help gdd shows gd develop expansion"
 assert_contains "$gdd_help_out" "Show git diff against develop." "lazy-help gdd shows gdd documentation"
 
+# 9k. Test gcl (git clone --recursive): dr trace, live recursive clone with submodule, and lazy-help
+gcl_sub_bare="${TMP_DIR}/gcl_sub.git"
+gcl_sub_init="${TMP_DIR}/gcl_sub_init"
+gcl_parent_bare="${TMP_DIR}/gcl_parent.git"
+gcl_parent_init="${TMP_DIR}/gcl_parent_init"
+gcl_dr_target="${TMP_DIR}/gcl_dr_target"
+gcl_live_target="${TMP_DIR}/gcl_live_target"
+
+git init --bare -b main "$gcl_sub_bare" >/dev/null 2>&1
+git clone "$gcl_sub_bare" "$gcl_sub_init" >/dev/null 2>&1
+git -C "$gcl_sub_init" config user.name "Test User"
+git -C "$gcl_sub_init" config user.email "test@example.com"
+printf 'hello from submodule\n' > "${gcl_sub_init}/sub.txt"
+git -C "$gcl_sub_init" add sub.txt
+git -C "$gcl_sub_init" commit -m "initial submodule" >/dev/null 2>&1
+git -C "$gcl_sub_init" push -u origin main >/dev/null 2>&1
+
+git init --bare -b main "$gcl_parent_bare" >/dev/null 2>&1
+git clone "$gcl_parent_bare" "$gcl_parent_init" >/dev/null 2>&1
+git -C "$gcl_parent_init" config user.name "Test User"
+git -C "$gcl_parent_init" config user.email "test@example.com"
+printf 'hello from parent\n' > "${gcl_parent_init}/parent.txt"
+git -C "$gcl_parent_init" add parent.txt
+git -C "$gcl_parent_init" -c protocol.file.allow=always submodule add "$gcl_sub_bare" libs/sub >/dev/null 2>&1
+git -C "$gcl_parent_init" commit -m "initial parent with submodule" >/dev/null 2>&1
+git -C "$gcl_parent_init" push -u origin main >/dev/null 2>&1
+
+gcl_dr_out="${TMP_DIR}/gcl_dr_out.txt"
+gcl_dr_err="${TMP_DIR}/gcl_dr_err.txt"
+bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr gcl --branch main '${gcl_parent_bare}' '${gcl_dr_target}'
+" >"$gcl_dr_out" 2>"$gcl_dr_err"
+
+assert_eq "" "$(cat "$gcl_dr_out")" "dr gcl produces no stdout"
+assert_eq "git clone --recursive --branch main ${gcl_parent_bare} ${gcl_dr_target}" "$(cat "$gcl_dr_err")" "dr gcl traces git clone --recursive with forwarded args on stderr"
+assert_eq "no" "$([[ -e "$gcl_dr_target" ]] && echo yes || echo no)" "dr gcl does not clone or create target directory"
+
+gcl_live_err="${TMP_DIR}/gcl_live_err.txt"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    gcl --branch main '${gcl_parent_bare}' '${gcl_live_target}'
+" >/dev/null 2>"$gcl_live_err"
+
+assert_contains "$(cat "$gcl_live_err")" "git clone --recursive --branch main ${gcl_parent_bare} ${gcl_live_target}" "live gcl traces git clone --recursive on stderr"
+assert_eq "hello from parent" "$(cat "${gcl_live_target}/parent.txt")" "live gcl clones parent repository files"
+assert_eq "hello from submodule" "$(cat "${gcl_live_target}/libs/sub/sub.txt")" "live gcl recursively clones and populates git submodules"
+assert_eq "yes" "$([[ -e "${gcl_live_target}/libs/sub/.git" ]] && echo yes || echo no)" "live gcl initializes submodule git metadata"
+
+gcl_help_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        lazy-help gcl
+    "
+)"
+assert_contains "$gcl_help_out" "╭─ gcl  (git commands)" "lazy-help gcl shows git commands category"
+assert_contains "$gcl_help_out" "Expands to: git clone --recursive" "lazy-help gcl shows git clone --recursive expansion"
+assert_contains "$gcl_help_out" "Clone a git repository recursively including submodules." "lazy-help gcl shows documentation"
+
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"
 refresh_bare="${TMP_DIR}/refresh_bare.git"
