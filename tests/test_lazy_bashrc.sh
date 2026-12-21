@@ -1700,6 +1700,9 @@ fi
 if [[ "\${MOCK_AGY_FAIL_ON:-}" == "login" && "\${1:-}" == "login" && "\${2:-}" != "--status" ]]; then
     exit 1
 fi
+if [[ "\${MOCK_AGY_FAIL_ON:-}" == "status" && "\${1:-}" == "login" && "\${2:-}" == "--status" ]]; then
+    exit 1
+fi
 printf 'MOCK_AGY_OUT:%s\n' "\$*"
 EOF
 
@@ -1707,8 +1710,18 @@ chmod +x "${ai_bin}/claude" "${ai_bin}/agy"
 
 ai_dr_out="${TMP_DIR}/ai_dr_out.txt"
 ai_dr_err="${TMP_DIR}/ai_dr_err.txt"
+agysw_alias_out="$(
+    bash -c "
+        shopt -s expand_aliases
+        alias agysw='echo old_agysw'
+        source '${REPO_DIR}/init.sh'
+        alias agysw >/dev/null 2>&1 && echo 'AGYSW_ALIAS_STILL_SET' || echo 'AGYSW_ALIAS_CLEARED'
+        declare -F agysw >/dev/null && echo 'AGYSW_FN_OK'
+    " 2>/dev/null
+)"
+assert_eq $'AGYSW_ALIAS_CLEARED\nAGYSW_FN_OK' "$agysw_alias_out" "init.sh clears pre-existing agysw alias with expand_aliases enabled and defines agysw function"
+
 PATH="${ai_bin}:${PATH}" bash -c "
-    alias agysw='echo old_agysw'
     source '${REPO_DIR}/init.sh'
     LAZY_COLOR=never
     dr cld
@@ -1748,7 +1761,30 @@ assert_eq "$expected_ai_live_out" "$(cat "$ai_live_out")" "live AI commands keep
 assert_eq "$expected_ai_live_log" "$(cat "$ai_log")" "live AI commands forward arguments intact"
 assert_eq "$expected_ai_live_err" "$(cat "$ai_live_err")" "live AI commands print expected traces"
 
-# 20b. Test agysw short-circuits on logout or login failure
+# 20b. Test no-argument agysw (dr + live) forwards no stray arguments
+: > "$ai_log"
+agysw_noarg_dr_out="${TMP_DIR}/agysw_noarg_dr_out.txt"
+agysw_noarg_dr_err="${TMP_DIR}/agysw_noarg_dr_err.txt"
+PATH="${ai_bin}:${PATH}" bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr agysw
+" >"$agysw_noarg_dr_out" 2>"$agysw_noarg_dr_err"
+assert_eq "" "$(cat "$agysw_noarg_dr_out")" "dr agysw (no args) produces no stdout"
+assert_eq "" "$(cat "$ai_log")" "dr agysw (no args) does not invoke agy"
+assert_eq $'agylo\n  agy logout\nagyli\n  agy login\nagyst\n  agy login --status' "$(cat "$agysw_noarg_dr_err")" "dr agysw (no args) prints clean nested trace"
+
+agysw_noarg_live_out="$(
+    PATH="${ai_bin}:${PATH}" bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        agysw
+    " 2>/dev/null
+)"
+assert_eq $'MOCK_AGY_OUT:logout\nMOCK_AGY_OUT:login\nMOCK_AGY_OUT:login --status' "$agysw_noarg_live_out" "live agysw (no args) stdout stays clean"
+assert_eq $'agy [logout]\nagy [login]\nagy [login] [--status]' "$(cat "$ai_log")" "live agysw (no args) forwards no stray empty arguments"
+
+# 20c. Test agysw short-circuits / propagates failure on logout, login, or status
 : > "$ai_log"
 agysw_fail_logout_rc=0
 PATH="${ai_bin}:${PATH}" MOCK_AGY_FAIL_ON=logout bash -c "
@@ -1768,6 +1804,16 @@ PATH="${ai_bin}:${PATH}" MOCK_AGY_FAIL_ON=login bash -c "
 " >/dev/null 2>&1 || agysw_fail_login_rc=$?
 assert_eq "1" "$agysw_fail_login_rc" "agysw returns non-zero when login fails"
 assert_eq $'agy [logout]\nagy [login] [--no-browser]' "$(cat "$ai_log")" "agysw stops before status check when login fails"
+
+: > "$ai_log"
+agysw_fail_status_rc=0
+PATH="${ai_bin}:${PATH}" MOCK_AGY_FAIL_ON=status bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    agysw
+" >/dev/null 2>&1 || agysw_fail_status_rc=$?
+assert_eq "1" "$agysw_fail_status_rc" "agysw returns non-zero when final status check fails"
+assert_eq $'agy [logout]\nagy [login]\nagy [login] [--status]' "$(cat "$ai_log")" "agysw runs logout, login, and status before propagating status failure"
 
 ai_help_out="$(
     bash -c "
