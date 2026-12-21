@@ -227,11 +227,13 @@ write_out() {
 }
 lazy_register write_out
 
-# RIGHT (pipeline) — trace in both modes and return 0 before running the pipe under `dr`
+# RIGHT (pipeline) — skip the downstream pipe under `dr` so `grep` does not fail on empty stdout
 errlogs() {
-    _lazy_print_cmd docker compose logs "$@" \| grep ERROR
-    [[ "${LAZY_DRY_RUN:-0}" == "1" ]] && return 0
-    docker compose logs "$@" | grep ERROR
+    if [[ "${LAZY_DRY_RUN:-0}" == "1" ]]; then
+        lazy_run docker compose logs "$@"
+        return 0
+    fi
+    lazy_run docker compose logs "$@" | grep ERROR
 }
 lazy_register errlogs
 
@@ -352,7 +354,7 @@ bash -euo pipefail -c '
 
     XDG_CONFIG_HOME="$tmp/xdg" bash -c '\''
         source "$1/init.sh" &&
-        [[ $- != *e* && $- != *u* ]] &&
+        [[ $- != *e* && $- != *u* && ! -o pipefail ]] &&
         [[ -n "${_LAZY_FUNCTIONS[myapp-sync]:-}" ]] &&
         dr myapp-sync &&
         lazy-help myapp-sync
