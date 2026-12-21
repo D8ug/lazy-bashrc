@@ -1675,7 +1675,7 @@ assert_eq "" "$(cat "${TMP_DIR}/legacy_err.txt")" "legacy fzf 0.29.0 runs withou
 assert_contains "$(cat "$legacy_fzf_args")" "--expect=esc,left" "legacy fzf uses --expect=esc,left for going back"
 assert_contains "$legacy_nav_out" "╭─ gco  (git commands)" "legacy fzf opens selected command docs cleanly"
 
-# 20. Test AI CLI aliases (cld, cldd, agyd): dr traces, live arg forwarding, and lazy-help metadata
+# 20. Test AI CLI aliases and account helpers (cld, cldd, agyd, agyli, agylo, agyst, agyuse, agysw)
 ai_bin="${TMP_DIR}/ai_bin"
 ai_log="${TMP_DIR}/ai_calls.log"
 mkdir -p "$ai_bin"
@@ -1694,6 +1694,15 @@ cat > "${ai_bin}/agy" <<EOF
 printf 'agy' >> "${ai_log}"
 for a in "\$@"; do printf ' [%s]' "\$a" >> "${ai_log}"; done
 printf '\n' >> "${ai_log}"
+if [[ "\${MOCK_AGY_FAIL_ON:-}" == "logout" && "\${1:-}" == "logout" ]]; then
+    exit 1
+fi
+if [[ "\${MOCK_AGY_FAIL_ON:-}" == "login" && "\${1:-}" == "login" && "\${2:-}" != "--status" ]]; then
+    exit 1
+fi
+if [[ "\${MOCK_AGY_FAIL_ON:-}" == "status" && "\${1:-}" == "login" && "\${2:-}" == "--status" ]]; then
+    exit 1
+fi
 printf 'MOCK_AGY_OUT:%s\n' "\$*"
 EOF
 
@@ -1701,17 +1710,34 @@ chmod +x "${ai_bin}/claude" "${ai_bin}/agy"
 
 ai_dr_out="${TMP_DIR}/ai_dr_out.txt"
 ai_dr_err="${TMP_DIR}/ai_dr_err.txt"
+agysw_alias_out="$(
+    bash -c "
+        shopt -s expand_aliases
+        alias agysw='echo old_agysw'
+        source '${REPO_DIR}/init.sh'
+        alias agysw >/dev/null 2>&1 && echo 'AGYSW_ALIAS_STILL_SET' || echo 'AGYSW_ALIAS_CLEARED'
+        declare -F agysw >/dev/null && echo 'AGYSW_FN_OK'
+    " 2>/dev/null
+)"
+assert_eq $'AGYSW_ALIAS_CLEARED\nAGYSW_FN_OK' "$agysw_alias_out" "init.sh clears pre-existing agysw alias with expand_aliases enabled and defines agysw function"
+
 PATH="${ai_bin}:${PATH}" bash -c "
     source '${REPO_DIR}/init.sh'
     LAZY_COLOR=never
     dr cld
     dr cldd -p 'hello world'
     dr agyd --help
+    dr agyli --no-browser
+    dr agylo
+    dr agyst
+    dr agyuse --json
+    dr agysw --no-browser
 " >"$ai_dr_out" 2>"$ai_dr_err"
 
-assert_eq "" "$(cat "$ai_dr_out")" "dr cld/cldd/agyd produces no stdout"
-assert_eq "" "$(cat "$ai_log")" "dr cld/cldd/agyd does not invoke underlying binaries"
-assert_eq $'claude\nclaude --dangerously-skip-permissions -p hello\\ world\nagy --dangerously-skip-permissions --help' "$(cat "$ai_dr_err")" "dr cld/cldd/agyd prints expected traces"
+assert_eq "" "$(cat "$ai_dr_out")" "dr AI commands produce no stdout"
+assert_eq "" "$(cat "$ai_log")" "dr AI commands do not invoke underlying binaries"
+expected_ai_dr_err=$'claude\nclaude --dangerously-skip-permissions -p hello\\ world\nagy --dangerously-skip-permissions --help\nagy login --no-browser\nagy logout\nagy login --status\nagy usage --json\nagylo\n  agy logout\nagyli --no-browser\n  agy login --no-browser\nagyst\n  agy login --status'
+assert_eq "$expected_ai_dr_err" "$(cat "$ai_dr_err")" "dr AI commands print expected traces"
 
 ai_live_out="${TMP_DIR}/ai_live_out.txt"
 ai_live_err="${TMP_DIR}/ai_live_err.txt"
@@ -1721,11 +1747,73 @@ PATH="${ai_bin}:${PATH}" bash -c "
     cld -p 'fix bug'
     cldd --resume
     agyd 'do stuff'
+    agyli --no-browser
+    agylo
+    agyst
+    agyuse --json
+    agysw --no-browser
 " >"$ai_live_out" 2>"$ai_live_err"
 
-assert_eq $'MOCK_CLAUDE_OUT:-p fix bug\nMOCK_CLAUDE_OUT:--dangerously-skip-permissions --resume\nMOCK_AGY_OUT:--dangerously-skip-permissions do stuff' "$(cat "$ai_live_out")" "live cld/cldd/agyd stdout stays clean"
-assert_eq $'claude [-p] [fix bug]\nclaude [--dangerously-skip-permissions] [--resume]\nagy [--dangerously-skip-permissions] [do stuff]' "$(cat "$ai_log")" "live cld/cldd/agyd forwards arguments intact"
-assert_eq $'claude -p fix\\ bug\nclaude --dangerously-skip-permissions --resume\nagy --dangerously-skip-permissions do\\ stuff' "$(cat "$ai_live_err")" "live cld/cldd/agyd prints expected traces"
+expected_ai_live_out=$'MOCK_CLAUDE_OUT:-p fix bug\nMOCK_CLAUDE_OUT:--dangerously-skip-permissions --resume\nMOCK_AGY_OUT:--dangerously-skip-permissions do stuff\nMOCK_AGY_OUT:login --no-browser\nMOCK_AGY_OUT:logout\nMOCK_AGY_OUT:login --status\nMOCK_AGY_OUT:usage --json\nMOCK_AGY_OUT:logout\nMOCK_AGY_OUT:login --no-browser\nMOCK_AGY_OUT:login --status'
+expected_ai_live_log=$'claude [-p] [fix bug]\nclaude [--dangerously-skip-permissions] [--resume]\nagy [--dangerously-skip-permissions] [do stuff]\nagy [login] [--no-browser]\nagy [logout]\nagy [login] [--status]\nagy [usage] [--json]\nagy [logout]\nagy [login] [--no-browser]\nagy [login] [--status]'
+expected_ai_live_err=$'claude -p fix\\ bug\nclaude --dangerously-skip-permissions --resume\nagy --dangerously-skip-permissions do\\ stuff\nagy login --no-browser\nagy logout\nagy login --status\nagy usage --json\nagylo\n  agy logout\nagyli --no-browser\n  agy login --no-browser\nagyst\n  agy login --status'
+assert_eq "$expected_ai_live_out" "$(cat "$ai_live_out")" "live AI commands keep stdout clean"
+assert_eq "$expected_ai_live_log" "$(cat "$ai_log")" "live AI commands forward arguments intact"
+assert_eq "$expected_ai_live_err" "$(cat "$ai_live_err")" "live AI commands print expected traces"
+
+# 20b. Test no-argument agysw (dr + live) forwards no stray arguments
+: > "$ai_log"
+agysw_noarg_dr_out="${TMP_DIR}/agysw_noarg_dr_out.txt"
+agysw_noarg_dr_err="${TMP_DIR}/agysw_noarg_dr_err.txt"
+PATH="${ai_bin}:${PATH}" bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr agysw
+" >"$agysw_noarg_dr_out" 2>"$agysw_noarg_dr_err"
+assert_eq "" "$(cat "$agysw_noarg_dr_out")" "dr agysw (no args) produces no stdout"
+assert_eq "" "$(cat "$ai_log")" "dr agysw (no args) does not invoke agy"
+assert_eq $'agylo\n  agy logout\nagyli\n  agy login\nagyst\n  agy login --status' "$(cat "$agysw_noarg_dr_err")" "dr agysw (no args) prints clean nested trace"
+
+agysw_noarg_live_out="$(
+    PATH="${ai_bin}:${PATH}" bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        agysw
+    " 2>/dev/null
+)"
+assert_eq $'MOCK_AGY_OUT:logout\nMOCK_AGY_OUT:login\nMOCK_AGY_OUT:login --status' "$agysw_noarg_live_out" "live agysw (no args) stdout stays clean"
+assert_eq $'agy [logout]\nagy [login]\nagy [login] [--status]' "$(cat "$ai_log")" "live agysw (no args) forwards no stray empty arguments"
+
+# 20c. Test agysw short-circuits / propagates failure on logout, login, or status
+: > "$ai_log"
+agysw_fail_logout_rc=0
+PATH="${ai_bin}:${PATH}" MOCK_AGY_FAIL_ON=logout bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    agysw
+" >/dev/null 2>&1 || agysw_fail_logout_rc=$?
+assert_eq "1" "$agysw_fail_logout_rc" "agysw returns non-zero when logout fails"
+assert_eq "agy [logout]" "$(cat "$ai_log")" "agysw stops before login when logout fails"
+
+: > "$ai_log"
+agysw_fail_login_rc=0
+PATH="${ai_bin}:${PATH}" MOCK_AGY_FAIL_ON=login bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    agysw --no-browser
+" >/dev/null 2>&1 || agysw_fail_login_rc=$?
+assert_eq "1" "$agysw_fail_login_rc" "agysw returns non-zero when login fails"
+assert_eq $'agy [logout]\nagy [login] [--no-browser]' "$(cat "$ai_log")" "agysw stops before status check when login fails"
+
+: > "$ai_log"
+agysw_fail_status_rc=0
+PATH="${ai_bin}:${PATH}" MOCK_AGY_FAIL_ON=status bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    agysw
+" >/dev/null 2>&1 || agysw_fail_status_rc=$?
+assert_eq "1" "$agysw_fail_status_rc" "agysw returns non-zero when final status check fails"
+assert_eq $'agy [logout]\nagy [login]\nagy [login] [--status]' "$(cat "$ai_log")" "agysw runs logout, login, and status before propagating status failure"
 
 ai_help_out="$(
     bash -c "
@@ -1734,6 +1822,11 @@ ai_help_out="$(
         lazy-help cld
         lazy-help cldd
         lazy-help agyd
+        lazy-help agyli
+        lazy-help agylo
+        lazy-help agyst
+        lazy-help agyuse
+        lazy-help agysw
     "
 )"
 assert_contains "$ai_help_out" "╭─ cld  (ai commands)" "lazy-help cld shows ai commands category"
@@ -1742,6 +1835,20 @@ assert_contains "$ai_help_out" "╭─ cldd  (ai commands)" "lazy-help cldd show
 assert_contains "$ai_help_out" "Expands to: claude --dangerously-skip-permissions" "lazy-help cldd shows expansion"
 assert_contains "$ai_help_out" "╭─ agyd  (ai commands)" "lazy-help agyd shows ai commands category"
 assert_contains "$ai_help_out" "Expands to: agy --dangerously-skip-permissions" "lazy-help agyd shows expansion"
+assert_contains "$ai_help_out" "╭─ agyli  (ai commands)" "lazy-help agyli shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: agy login" "lazy-help agyli shows expansion"
+assert_contains "$ai_help_out" "Sign in to an Antigravity CLI account." "lazy-help agyli shows docs"
+assert_contains "$ai_help_out" "╭─ agylo  (ai commands)" "lazy-help agylo shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: agy logout" "lazy-help agylo shows expansion"
+assert_contains "$ai_help_out" "Sign out of the current Antigravity CLI account and clear saved credentials." "lazy-help agylo shows docs"
+assert_contains "$ai_help_out" "╭─ agyst  (ai commands)" "lazy-help agyst shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: agy login --status" "lazy-help agyst shows expansion"
+assert_contains "$ai_help_out" "Show the currently signed-in Antigravity CLI account." "lazy-help agyst shows docs"
+assert_contains "$ai_help_out" "╭─ agyuse  (ai commands)" "lazy-help agyuse shows ai commands category"
+assert_contains "$ai_help_out" "Expands to: agy usage" "lazy-help agyuse shows expansion"
+assert_contains "$ai_help_out" "Show Antigravity CLI account quota usage." "lazy-help agyuse shows docs"
+assert_contains "$ai_help_out" "╭─ agysw  (ai commands)" "lazy-help agysw shows ai commands category"
+assert_contains "$ai_help_out" "Switch Antigravity CLI accounts (logout, login, then show active account)." "lazy-help agysw shows docs"
 
 printf 'Tests finished: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
