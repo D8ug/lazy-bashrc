@@ -701,6 +701,110 @@ assert_contains "$live_gcm_out" "GCM_PROMPT_MSG=feat: commit via prompt" "gcm pr
 assert_contains "$live_gcm_out" "EMPTY_GCM=rejected" "gcm rejects blank prompted message"
 assert_contains "$live_gcm_out" "GCM_AFTER_EMPTY=feat: commit via prompt" "gcm does not commit when blank message is entered"
 
+# 9i. Test gsmur (git submodule update --recursive): dr traces, live nested submodule update & --init forwarding, and lazy-help
+gsmur_inner_origin="${TMP_DIR}/gsmur_inner_origin"
+gsmur_outer_origin="${TMP_DIR}/gsmur_outer_origin"
+gsmur_super_origin="${TMP_DIR}/gsmur_super_origin"
+gsmur_super_clone="${TMP_DIR}/gsmur_super_clone"
+
+git init -b main "$gsmur_inner_origin" >/dev/null 2>&1
+git -C "$gsmur_inner_origin" config user.name "Test User"
+git -C "$gsmur_inner_origin" config user.email "test@example.com"
+printf 'inner_v1\n' > "${gsmur_inner_origin}/inner.txt"
+git -C "$gsmur_inner_origin" add inner.txt
+git -C "$gsmur_inner_origin" commit -m "inner v1" >/dev/null 2>&1
+
+git init -b main "$gsmur_outer_origin" >/dev/null 2>&1
+git -C "$gsmur_outer_origin" config user.name "Test User"
+git -C "$gsmur_outer_origin" config user.email "test@example.com"
+printf 'outer_v1\n' > "${gsmur_outer_origin}/outer.txt"
+git -C "$gsmur_outer_origin" add outer.txt
+git -C "$gsmur_outer_origin" -c protocol.file.allow=always submodule add "$gsmur_inner_origin" inner >/dev/null 2>&1
+git -C "$gsmur_outer_origin" commit -m "outer v1 with inner" >/dev/null 2>&1
+
+git init -b main "$gsmur_super_origin" >/dev/null 2>&1
+git -C "$gsmur_super_origin" config user.name "Test User"
+git -C "$gsmur_super_origin" config user.email "test@example.com"
+printf 'super_v1\n' > "${gsmur_super_origin}/super.txt"
+git -C "$gsmur_super_origin" add super.txt
+git -C "$gsmur_super_origin" -c protocol.file.allow=always submodule add "$gsmur_outer_origin" outer >/dev/null 2>&1
+git -C "$gsmur_super_origin" commit -m "super v1 with outer" >/dev/null 2>&1
+
+git clone "$gsmur_super_origin" "$gsmur_super_clone" >/dev/null 2>&1
+
+gsmur_dr_out="${TMP_DIR}/gsmur_dr_out.txt"
+gsmur_dr_err="${TMP_DIR}/gsmur_dr_err.txt"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always bash -c "
+    cd '${gsmur_super_clone}'
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr gsmur
+    dr gsmur --init
+" >"$gsmur_dr_out" 2>"$gsmur_dr_err"
+
+assert_eq "" "$(cat "$gsmur_dr_out")" "dr gsmur produces no stdout"
+assert_eq $'git submodule update --recursive\ngit submodule update --recursive --init' "$(cat "$gsmur_dr_err")" "dr gsmur and dr gsmur --init print expected traces"
+assert_eq "no" "$([[ -f "${gsmur_super_clone}/outer/outer.txt" || -f "${gsmur_super_clone}/outer/inner/inner.txt" ]] && echo yes || echo no)" "dr gsmur --init does not initialize submodules"
+
+# Live gsmur --init populates both outer and nested inner submodules
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always bash -c "
+    cd '${gsmur_super_clone}'
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    gsmur --init
+" >/dev/null 2>&1
+
+assert_eq "outer_v1" "$(cat "${gsmur_super_clone}/outer/outer.txt")" "live gsmur --init populates outer submodule"
+assert_eq "inner_v1" "$(cat "${gsmur_super_clone}/outer/inner/inner.txt")" "live gsmur --init populates nested inner submodule recursively"
+
+# Advance inner -> outer -> super, pull super_clone, verify dr gsmur does not update, then live gsmur updates recursively
+printf 'inner_v2\n' > "${gsmur_inner_origin}/inner.txt"
+git -C "$gsmur_inner_origin" add inner.txt
+git -C "$gsmur_inner_origin" commit -m "inner v2" >/dev/null 2>&1
+
+git -C "${gsmur_outer_origin}/inner" -c protocol.file.allow=always pull origin main >/dev/null 2>&1
+git -C "$gsmur_outer_origin" add inner
+git -C "$gsmur_outer_origin" commit -m "outer bumps inner to v2" >/dev/null 2>&1
+
+git -C "${gsmur_super_origin}/outer" -c protocol.file.allow=always pull origin main >/dev/null 2>&1
+git -C "$gsmur_super_origin" add outer
+git -C "$gsmur_super_origin" commit -m "super bumps outer" >/dev/null 2>&1
+
+git -C "$gsmur_super_clone" pull origin main >/dev/null 2>&1
+
+gsmur_dr2_out="${TMP_DIR}/gsmur_dr2_out.txt"
+gsmur_dr2_err="${TMP_DIR}/gsmur_dr2_err.txt"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always bash -c "
+    cd '${gsmur_super_clone}'
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr gsmur
+" >"$gsmur_dr2_out" 2>"$gsmur_dr2_err"
+
+assert_eq "" "$(cat "$gsmur_dr2_out")" "dr gsmur after superproject pull produces no stdout"
+assert_eq "git submodule update --recursive" "$(cat "$gsmur_dr2_err")" "dr gsmur after superproject pull traces expected command"
+assert_eq "inner_v1" "$(cat "${gsmur_super_clone}/outer/inner/inner.txt")" "dr gsmur does not mutate nested submodule state"
+
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always bash -c "
+    cd '${gsmur_super_clone}'
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    gsmur
+" >/dev/null 2>&1
+
+assert_eq "inner_v2" "$(cat "${gsmur_super_clone}/outer/inner/inner.txt")" "live gsmur recursively updates nested submodule to new recorded commit"
+
+gsmur_help_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        lazy-help gsmur
+    "
+)"
+assert_contains "$gsmur_help_out" "╭─ gsmur  (git commands)" "lazy-help gsmur shows git commands category"
+assert_contains "$gsmur_help_out" "Expands to: git submodule update --recursive" "lazy-help gsmur shows expansion"
+assert_contains "$gsmur_help_out" "Recursively update git submodules to their recorded commits." "lazy-help gsmur shows documentation"
+
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"
 refresh_bare="${TMP_DIR}/refresh_bare.git"
