@@ -805,6 +805,88 @@ assert_contains "$gsmur_help_out" "╭─ gsmur  (git commands)" "lazy-help gsmu
 assert_contains "$gsmur_help_out" "Expands to: git submodule update --recursive" "lazy-help gsmur shows expansion"
 assert_contains "$gsmur_help_out" "Recursively update git submodules to their recorded commits." "lazy-help gsmur shows documentation"
 
+# 9j. Test gdd (dr nested trace, clean stdout, no execution, live diff vs develop + extra args, and lazy-help)
+: > "$MOCK_LOG"
+gdd_dr_out="${TMP_DIR}/gdd_dr_out.txt"
+gdd_dr_err="${TMP_DIR}/gdd_dr_err.txt"
+PATH="${TMP_DIR}/bin:${PATH}" bash -c "
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    dr gdd
+    dr gdd --stat
+" >"$gdd_dr_out" 2>"$gdd_dr_err"
+
+assert_eq "" "$(cat "$gdd_dr_out")" "dr gdd produces no stdout"
+assert_eq "" "$(cat "$MOCK_LOG")" "dr gdd does not execute git"
+assert_eq $'gd develop\n  git diff develop\ngd develop --stat\n  git diff develop --stat' "$(cat "$gdd_dr_err")" "dr gdd and dr gdd --stat print expected nested traces"
+
+gdd_repo="${TMP_DIR}/gdd_repo"
+git init -b develop "$gdd_repo" >/dev/null 2>&1
+git -C "$gdd_repo" config user.name "Test User"
+git -C "$gdd_repo" config user.email "test@example.com"
+printf 'base_app\n' > "${gdd_repo}/app.txt"
+printf 'base_other\n' > "${gdd_repo}/other.txt"
+git -C "$gdd_repo" add app.txt other.txt
+git -C "$gdd_repo" commit -m "develop base" >/dev/null 2>&1
+
+gdd_clean_out="$(
+    bash -c "
+        cd '${gdd_repo}'
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        gdd
+    " 2>/dev/null
+)"
+assert_eq "" "$gdd_clean_out" "live gdd produces empty diff on clean develop branch"
+
+git -C "$gdd_repo" checkout -b feat/gdd-test >/dev/null 2>&1
+printf 'feature_commit_line\n' >> "${gdd_repo}/app.txt"
+git -C "$gdd_repo" add app.txt
+git -C "$gdd_repo" commit -m "feature commit" >/dev/null 2>&1
+printf 'working_tree_line\n' >> "${gdd_repo}/other.txt"
+
+gdd_live_out="${TMP_DIR}/gdd_live_out.txt"
+gdd_live_err="${TMP_DIR}/gdd_live_err.txt"
+bash -c "
+    cd '${gdd_repo}'
+    source '${REPO_DIR}/init.sh'
+    LAZY_COLOR=never
+    echo '===GDD_ALL==='
+    gdd
+    echo '===GDD_STAT==='
+    gdd --stat
+    echo '===GDD_PATH==='
+    gdd -- app.txt
+" >"$gdd_live_out" 2>"$gdd_live_err"
+
+gdd_live_content="$(cat "$gdd_live_out")"
+gdd_all_part="${gdd_live_content#*===GDD_ALL===}"
+gdd_all_part="${gdd_all_part%%===GDD_STAT===*}"
+gdd_stat_part="${gdd_live_content#*===GDD_STAT===}"
+gdd_stat_part="${gdd_stat_part%%===GDD_PATH===*}"
+gdd_path_part="${gdd_live_content#*===GDD_PATH===}"
+
+assert_contains "$gdd_all_part" "+feature_commit_line" "live gdd shows committed feature diff against develop"
+assert_contains "$gdd_all_part" "+working_tree_line" "live gdd includes working-tree changes against develop"
+assert_contains "$gdd_stat_part" "app.txt" "live gdd --stat lists modified committed file"
+assert_contains "$gdd_stat_part" "other.txt" "live gdd --stat lists modified working-tree file"
+assert_contains "$gdd_stat_part" "2 files changed" "live gdd --stat shows diffstat summary"
+assert_not_contains "$gdd_stat_part" "+feature_commit_line" "live gdd --stat suppresses patch hunk lines"
+assert_contains "$gdd_path_part" "+feature_commit_line" "live gdd -- app.txt shows filtered file diff"
+assert_not_contains "$gdd_path_part" "+working_tree_line" "live gdd -- app.txt excludes other files"
+assert_eq $'gd develop\n  git diff develop\ngd develop --stat\n  git diff develop --stat\ngd develop -- app.txt\n  git diff develop -- app.txt' "$(cat "$gdd_live_err")" "live gdd traces nested gd develop commands on stderr"
+
+gdd_help_out="$(
+    bash -c "
+        source '${REPO_DIR}/init.sh'
+        LAZY_COLOR=never
+        lazy-help gdd
+    "
+)"
+assert_contains "$gdd_help_out" "╭─ gdd  (git commands)" "lazy-help gdd shows git commands category"
+assert_contains "$gdd_help_out" "Expands to: gd develop" "lazy-help gdd shows gd develop expansion"
+assert_contains "$gdd_help_out" "Show git diff against develop." "lazy-help gdd shows gdd documentation"
+
 # 10. Test gpl, cb, and refresh.sh (both sourced and executed)
 refresh_work="${TMP_DIR}/refresh_work"
 refresh_bare="${TMP_DIR}/refresh_bare.git"
